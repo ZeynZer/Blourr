@@ -223,6 +223,7 @@ function trackMenu(t, { plist } = {}) {
         ? h('button', { class: 'list-btn', onclick: () => { close(); A.removeDownload(t.ref); toast('Retiré de l\'appareil'); } }, icon('trash'), 'Retirer le téléchargement')
         : h('button', { class: 'list-btn', disabled: o === 'loading', onclick: () => { close(); dlTrack(t); } }, icon('download'), o === 'loading' ? 'Téléchargement…' : 'Télécharger')) : null,
       t.surah && t.kind === 'quran' ? h('button', { class: 'list-btn', onclick: () => { close(); go('#/ecoute/r/' + reciterIdOf(t)); } }, icon('user'), 'Voir le récitateur') : null,
+      adminRow ? h('button', { class: 'list-btn', onclick: () => { close(); editRow(t); } }, icon('edit'), 'Modifier (sourate, titre, récitateur)') : null,
       adminRow ? h('button', { class: 'list-btn danger', onclick: async () => { close(); await deleteRow(t); } }, icon('trash'), 'Supprimer le fichier') : null,
     ];
   });
@@ -250,6 +251,42 @@ async function pickPlaylist(t) {
 async function dlTrack(t) {
   toast('Téléchargement : ' + t.title);
   try { await A.download(t); toast('Disponible hors connexion ✓'); } catch (e) { errToast(e); }
+}
+function editRow(t) {
+  const row = (rows || []).find((x) => x.id === t.id);
+  if (!row) return;
+  sheet((close) => {
+    const kindSel = h('select', { class: 'select' }, h('option', { value: 'quran' }, 'Coran'), h('option', { value: 'nasheed' }, 'Nasheed'));
+    kindSel.value = row.kind;
+    const sel = surahSelect(row.surah);
+    const titleInp = h('input', { class: 'input', value: row.title });
+    const artistInp = h('input', { class: 'input', value: row.artist });
+    const surahField = h('div', { class: 'field' }, h('label', {}, 'Sourate'), sel);
+    const titleField = h('div', { class: 'field' }, h('label', {}, 'Titre'), titleInp);
+    const sync = () => {
+      const q = kindSel.value === 'quran';
+      surahField.classList.toggle('hidden', !q);
+      titleField.classList.toggle('hidden', q && !!+sel.value);
+    };
+    kindSel.addEventListener('change', sync); sel.addEventListener('change', sync); sync();
+    const save = h('button', { class: 'btn primary block' }, icon('check'), 'Enregistrer');
+    save.addEventListener('click', async () => {
+      const q = kindSel.value === 'quran';
+      const s = q ? (+sel.value || null) : null;
+      const patch = { kind: kindSel.value, surah: s, title: s ? surahName(s) : (titleInp.value.trim() || row.title), artist: artistInp.value.trim() || row.artist };
+      save.disabled = true;
+      try {
+        const { error } = await sb.from('audio_tracks').update(patch).eq('id', row.id);
+        if (error) throw error;
+        await loadRows(true);
+        toast('Modifié ✓');
+        close();
+      } catch (e) { errToast(e); save.disabled = false; }
+    });
+    return [h('h2', {}, 'Modifier'), h('p', { class: 'muted small', style: { marginTop: '-8px' } }, row.key.split('/').pop()),
+      h('div', { class: 'field' }, h('label', {}, 'Type'), kindSel), surahField, titleField,
+      h('div', { class: 'field' }, h('label', {}, 'Récitateur / artiste'), artistInp), save];
+  });
 }
 async function deleteRow(t) {
   if (!(await confirmBox('Supprimer ?', `« ${t.title} » sera supprimé pour toute la famille.`, 'Supprimer'))) return;
@@ -711,6 +748,12 @@ function surahFromName(name) {
   const i = SURAHS.findIndex(([lat]) => { const n = norm(lat); return n.length > 2 && b.includes(n); });
   return i >= 0 ? i + 1 : null;
 }
+function surahSelect(value) {
+  const sel = h('select', { class: 'select sm' }, h('option', { value: '' }, '— Choisir la sourate —'),
+    SURAHS.map(([lat, ar], i) => h('option', { value: String(i + 1) }, `${i + 1}. ${lat} · ${ar}`)));
+  sel.value = value ? String(value) : '';
+  return sel;
+}
 function durationOf(file) {
   return new Promise((res) => {
     const a = new Audio(); const u = URL.createObjectURL(file);
@@ -739,33 +782,40 @@ function uploadSheet({ kind = 'quran', artist } = {}) {
     const list = h('div', { class: 'ec-up-list' });
     const bar = h('div', { class: 'bar hidden' }, h('i'));
     const send = h('button', { class: 'btn primary block', disabled: true }, icon('upload'), h('span', {}, 'Envoyer'));
-    let picked = [];
+    let picked = []; // [{ file, surah, title }]
+    const baseName = (n) => n.replace(/\.[a-z0-9]+$/i, '').replace(/[_]+/g, ' ').trim();
     function preview() {
       const q = kindSel.value === 'quran';
-      list.replaceChildren(picked.map((f) => {
-        const s = q ? surahFromName(f.name) : null;
-        return h('div', { class: 'ec-up' }, h('span', { class: 'grow' }, f.name),
-          q ? h('span', { class: 'small ' + (s ? 'muted' : 'ec-warn') }, s ? `${s}. ${surahName(s)}` : 'sourate ?') : null,
-          h('span', { class: 'small muted' }, bytes(f.size)));
+      list.replaceChildren(picked.map((it) => {
+        const titleInp = h('input', { class: 'input sm', value: it.title, placeholder: 'Titre' });
+        titleInp.addEventListener('input', () => { it.title = titleInp.value; });
+        const sel = surahSelect(it.surah);
+        const row = h('div', { class: 'ec-up' + (q && !it.surah ? ' warn' : '') },
+          h('div', { class: 'ec-up-top' }, h('span', { class: 'grow' }, it.file.name), h('span', { class: 'small muted' }, bytes(it.file.size))),
+          q ? sel : null,
+          !q || !it.surah ? titleInp : null);
+        sel.addEventListener('change', () => { it.surah = +sel.value || null; preview(); });
+        return row;
       }));
       send.disabled = !picked.length;
       send.lastChild.textContent = picked.length ? `Envoyer ${picked.length} fichier${picked.length > 1 ? 's' : ''}` : 'Envoyer';
     }
-    files.addEventListener('change', () => { picked = [...files.files]; preview(); });
+    files.addEventListener('change', () => { picked = [...files.files].map((f) => ({ file: f, surah: surahFromName(f.name), title: baseName(f.name) })); preview(); });
     send.addEventListener('click', async () => {
       const who = artistInp.value.trim();
       if (!who) { errToast(kindSel.value === 'quran' ? 'Indique le récitateur' : 'Indique l\'artiste'); return; }
       const q = kindSel.value === 'quran';
-      const bad = q ? picked.filter((f) => !surahFromName(f.name)) : [];
-      if (bad.length && !(await confirmBox('Sourate non reconnue', `${bad.length} fichier(s) sans numéro de sourate reconnu : ils seront rangés à la fin, sous leur nom de fichier.`, 'Envoyer quand même', false))) return;
+      const bad = q ? picked.filter((it) => !it.surah) : [];
+      if (bad.length && !(await confirmBox('Sourate non choisie', `${bad.length} fichier(s) sans sourate : ils seront rangés à la fin, sous le titre indiqué. Tu peux choisir la sourate dans la liste au-dessus.`, 'Envoyer quand même', false))) return;
       send.disabled = true; pickBtn.disabled = true; bar.classList.remove('hidden');
       try {
         const items = []; const meta = [];
-        for (const f of picked) {
+        for (const it of picked) {
+          const f = it.file;
           const key = `c/audio/${uid()}.${ext(f.name)}`;
-          const s = q ? surahFromName(f.name) : null;
+          const s = q ? it.surah : null;
           items.push({ key, body: f, type: f.type || 'audio/mpeg' });
-          meta.push({ kind: kindSel.value, artist: who, surah: s, title: s ? surahName(s) : f.name.replace(/\.[a-z0-9]+$/i, '').replace(/[_]+/g, ' ').trim(), key, mime: f.type || 'audio/mpeg', size: f.size, duration: await durationOf(f) });
+          meta.push({ kind: kindSel.value, artist: who, surah: s, title: s ? surahName(s) : (it.title.trim() || baseName(f.name)), key, mime: f.type || 'audio/mpeg', size: f.size, duration: await durationOf(f) });
         }
         await uploadMany(items, (p) => { bar.firstChild.style.width = Math.round(p * 100) + '%'; });
         const { error } = await sb.from('audio_tracks').insert(meta);
