@@ -9,6 +9,7 @@ import { profileView } from './profile.js';
 import { familyView } from './family.js';
 import { downloadsView } from './downloads.js';
 import { openPlayer } from './player.js';
+import { listenView, mountMiniPlayer } from './listen.js';
 import { playIntro, unlockAudio } from './intro.js';
 
 const app = document.getElementById('app');
@@ -18,10 +19,12 @@ let nav = null;
 function buildNav() {
   nav = h('nav', { class: 'nav' },
     h('a', { href: '#/cine', 'data-sec': 'cine' }, icon('film'), 'Ciné', h('i', { class: 'nav-dot' })),
+    h('a', { href: '#/ecoute', 'data-sec': 'ecoute' }, icon('headphones'), 'Écoute', h('i', { class: 'nav-dot' })),
     h('a', { href: '#/galerie', 'data-sec': 'galerie' }, icon('images'), 'Galerie', h('i', { class: 'nav-dot' })),
     h('a', { href: '#/famille', 'data-sec': 'famille' }, icon('users'), 'Famille', h('i', { class: 'nav-dot' })),
     h('a', { href: '#/profil', 'data-sec': 'profil' }, icon('user'), 'Profil', h('i', { class: 'nav-dot' })));
   document.body.append(nav);
+  mountMiniPlayer();
 }
 
 function mount(view) {
@@ -40,6 +43,7 @@ function route() {
   if (sec === 'galerie') view = galleryView({ tab: p[1] || 'all' });
   else if (sec === 'album') view = galleryView({ albumId: p[1] });
   else if (sec === 'cine') view = cineView(p.slice(1));
+  else if (sec === 'ecoute') view = listenView(p.slice(1));
   else if (sec === 'studio') view = studioView(p.slice(1));
   else if (sec === 'profil') view = profileView();
   else if (sec === 'famille') view = familyView();

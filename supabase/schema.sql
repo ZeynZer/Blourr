@@ -172,3 +172,34 @@ create policy "progression perso" on public.watch_progress for all to authentica
 create policy "liste perso" on public.my_list for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 
 revoke execute on function public.storage_usage() from anon;
+
+-- ===== Écoute (Coran + anasheed) =====
+create table public.audio_tracks (
+  id uuid primary key default gen_random_uuid(),
+  kind text not null check (kind in ('quran','nasheed')),
+  artist text not null,
+  title text not null,
+  surah int check (surah between 1 and 114),
+  key text not null,
+  mime text,
+  size bigint not null default 0,
+  duration real,
+  created_by uuid default auth.uid() references public.profiles(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index audio_tracks_artist_idx on public.audio_tracks (kind, artist, surah);
+create index audio_tracks_created_by_idx on public.audio_tracks (created_by);
+
+create table public.audio_likes (
+  user_id uuid not null default auth.uid() references public.profiles(id) on delete cascade,
+  ref text not null,
+  meta jsonb not null default '{}',
+  created_at timestamptz not null default now(),
+  primary key (user_id, ref)
+);
+
+alter table public.audio_tracks enable row level security;
+alter table public.audio_likes enable row level security;
+create policy "audio lecture" on public.audio_tracks for select to authenticated using ((select public.is_member()));
+create policy "audio admin" on public.audio_tracks for all to authenticated using ((select public.is_admin())) with check ((select public.is_admin()));
+create policy "audio favoris perso" on public.audio_likes for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));

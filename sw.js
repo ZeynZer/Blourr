@@ -1,18 +1,18 @@
 // Service worker Blourr : garde l'appli disponible hors connexion (pour regarder les téléchargements).
 // Il ne touche qu'aux fichiers de l'appli : les vidéos et l'API passent directement par le réseau.
-const VERSION = 'blourr-v21';
+const VERSION = 'blourr-v22';
 const SHELL = [
-  './', './index.html', './manifest.webmanifest', './css/app.css?v=21', './js/main.js?v=21',
+  './', './index.html', './manifest.webmanifest', './css/app.css?v=22', './js/main.js?v=22',
   './js/api.js', './js/ui.js', './js/router.js', './js/auth.js', './js/gallery.js', './js/media.js', './js/catalog.js',
   './js/cine.js', './js/player.js', './js/studio.js', './js/profile.js', './js/intro.js', './js/family.js', './js/donate.js', './js/fillin.js', './js/mselang.js', './js/vendor/mp4box.js',
-  './js/downloads.js', './js/dlworker.js', './js/vendor/supabase.js',
+  './js/downloads.js', './js/audio.js', './js/listen.js', './js/surahs.js', './js/dlworker.js', './js/vendor/supabase.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/favicon.png',
 ];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== 'blourr-fonts').map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== 'blourr-fonts' && k !== 'blourr-audio').map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', (e) => {
   const req = e.request;
