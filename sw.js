@@ -1,8 +1,8 @@
 // Service worker Blourr : garde l'appli disponible hors connexion (pour regarder les téléchargements).
 // Il ne touche qu'aux fichiers de l'appli : les vidéos et l'API passent directement par le réseau.
-const VERSION = 'blourr-v22';
+const VERSION = 'blourr-v23';
 const SHELL = [
-  './', './index.html', './manifest.webmanifest', './css/app.css?v=22', './js/main.js?v=22',
+  './', './index.html', './manifest.webmanifest', './css/app.css?v=23', './js/main.js?v=23',
   './js/api.js', './js/ui.js', './js/router.js', './js/auth.js', './js/gallery.js', './js/media.js', './js/catalog.js',
   './js/cine.js', './js/player.js', './js/studio.js', './js/profile.js', './js/intro.js', './js/family.js', './js/donate.js', './js/fillin.js', './js/mselang.js', './js/vendor/mp4box.js',
   './js/downloads.js', './js/audio.js', './js/listen.js', './js/surahs.js', './js/dlworker.js', './js/vendor/supabase.js',
