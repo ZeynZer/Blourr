@@ -203,3 +203,15 @@ alter table public.audio_likes enable row level security;
 create policy "audio lecture" on public.audio_tracks for select to authenticated using ((select public.is_member()));
 create policy "audio admin" on public.audio_tracks for all to authenticated using ((select public.is_admin())) with check ((select public.is_admin()));
 create policy "audio favoris perso" on public.audio_likes for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+
+create table public.audio_playlists (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references public.profiles(id) on delete cascade,
+  name text not null,
+  tracks jsonb not null default '[]',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index audio_playlists_user_idx on public.audio_playlists (user_id, updated_at desc);
+alter table public.audio_playlists enable row level security;
+create policy "playlists perso" on public.audio_playlists for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
