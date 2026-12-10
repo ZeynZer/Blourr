@@ -49,7 +49,7 @@ export async function download(t, onProgress) {
   offline[t.ref] = { track: strip(t), done: false, at: Date.now() };
   emit('offline');
   try {
-    const res = await fetch(await remoteUrl(t));
+    const res = await fetch(await remoteUrl(t)).catch(() => { throw new Error('Cette source ne permet pas le téléchargement hors ligne'); });
     if (!res.ok) throw new Error('Téléchargement refusé (' + res.status + ')');
     const total = +res.headers.get('content-length') || 0;
     const reader = res.body.getReader();
