@@ -85,6 +85,9 @@ const P = {
   list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   more: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
   chevdown: '<path d="m6 9 6 6 6-6"/>',
+  music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  book: '<path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v17H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 21.5A2.5 2.5 0 0 1 6.5 19H20v3H6.5"/>',
+  library: '<path d="M4 3v18M9 3v18"/><path d="m14 3.5 6 17"/>',
   compass: '<circle cx="12" cy="12" r="9"/><path d="m16 8-2 6-6 2 2-6z"/>',
 };
 const FILLED = {
@@ -92,6 +95,8 @@ const FILLED = {
   pause: '<rect x="5" y="4" width="5" height="16" rx="1.5"/><rect x="14" y="4" width="5" height="16" rx="1.5"/>',
   heartf: '<path d="M12 20.5s-7.5-4.6-7.5-10.6a4.3 4.3 0 0 1 7.5-2.9 4.3 4.3 0 0 1 7.5 2.9c0 6-7.5 10.6-7.5 10.6z"/>',
   prevtrack: '<path d="M19 4.5v15a1 1 0 0 1-1.5.86L7 14v5a1 1 0 0 1-2 0V5a1 1 0 0 1 2 0v5l10.5-6.36A1 1 0 0 1 19 4.5z"/>',
+  pin: '<path d="M12 2c-1 0-2 1-2 2v6l-3 4h10l-3-4V4c0-1-1-2-2-2zM12 14v8"/>',
+  dlfill: '<circle cx="12" cy="12" r="10"/><path d="M12 7v8M8.5 11.5 12 15l3.5-3.5" stroke="#000" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>',
   nextep: '<path d="M5 4.5v15a1 1 0 0 0 1.5.86L17 14V19a1 1 0 0 0 2 0V5a1 1 0 0 0-2 0v5L6.5 3.64A1 1 0 0 0 5 4.5z"/>',
 };
 export function icon(name, cls = '') {

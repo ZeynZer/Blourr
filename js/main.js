@@ -9,7 +9,7 @@ import { profileView } from './profile.js';
 import { familyView } from './family.js';
 import { downloadsView } from './downloads.js';
 import { openPlayer } from './player.js';
-import { listenView, mountMiniPlayer } from './listen.js';
+import { listenView, mountListen } from './listen.js';
 import { playIntro, unlockAudio } from './intro.js';
 
 const app = document.getElementById('app');
@@ -24,7 +24,7 @@ function buildNav() {
     h('a', { href: '#/famille', 'data-sec': 'famille' }, icon('users'), 'Famille', h('i', { class: 'nav-dot' })),
     h('a', { href: '#/profil', 'data-sec': 'profil' }, icon('user'), 'Profil', h('i', { class: 'nav-dot' })));
   document.body.append(nav);
-  mountMiniPlayer();
+  mountListen();
 }
 
 function mount(view) {
@@ -51,7 +51,8 @@ function route() {
   else { go('#/cine', true); return; }
   const navSec = sec === 'album' ? 'galerie' : (sec === 'studio' || sec === 'telechargements') ? 'cine' : sec;
   nav?.querySelectorAll('a').forEach((a) => a.classList.toggle('active', a.dataset.sec === navSec));
-  document.querySelector('meta[name=theme-color]')?.setAttribute('content', navSec === 'cine' ? '#0c0c0e' : '#07070b');
+  document.body.classList.toggle('mode-ecoute', sec === 'ecoute');
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', sec === 'ecoute' ? '#121212' : navSec === 'cine' ? '#0c0c0e' : '#07070b');
   mount(view);
 }
 

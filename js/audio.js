@@ -100,7 +100,7 @@ export async function toggleLike(t) {
 }
 
 // garde seulement ce qui sert à rejouer la piste (pas d'URL signée périmée)
-function strip(t) {
+export function strip(t) {
   const o = { ref: t.ref, title: t.title, artist: t.artist, kind: t.kind };
   if (t.ar) o.ar = t.ar;
   if (t.surah) o.surah = t.surah;
