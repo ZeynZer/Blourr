@@ -14,53 +14,6 @@ const BUILTIN = [
   { id: 'omar-hisham', name: OMAR, ar: 'عمر هشام العربي', artist: OMAR, top: 1 },
   { id: 'mq-92', mq: 92, name: 'Yasser Al-Dosari', ar: 'ياسر الدوسري', server: 'https://cdn.mp3quran.net/audio/yasser-dosari/r1/', list: null, top: 2 },
 ];
-// Récitations d'Omar Hisham Al Arabi diffusées en podcast par Quran Central (flux officiel, lu à la source)
-const OMAR_POD = 'https://podcasts.qurancentral.com/omar-hisham-al-arabi/omar-hisham-al-arabi-qurancentral.com-';
-// [sourate, titre (extraits seulement), fichier, durée en s]
-const OMAR_EPISODES = [
-  [3, "Aal Imran · versets 189-200", "surah-ali-imran---verses-189-200-2019-07-08-08-34-08.mp3", 1083],
-  [12, null, "012-yusuf-2021-11-10-09-37-51.mp3", 2265],
-  [12, "Yusuf · versets 77-98", "surah-yusuf-ayah-77-98-2019-07-08-08-44-15.mp3", 1256],
-  [14, "Ibrahim · versets 31-41", "surah-ibrahim--ayahs-31-41--2019-07-08-08-43-36.mp3", 862],
-  [16, "An-Nahl · versets 51-70", "surah-an---nahl-ayahs-51---70-2019-07-08-08-34-54.mp3", 1221],
-  [17, null, "017-al-isra-2019-07-08-07-47-01.mp3", 2197],
-  [18, null, "018-al-kahf-2021-11-10-09-38-52.mp3", 1856],
-  [20, null, "020-ta-ha-2021-11-10-09-39-14.mp3", 1455],
-  [25, null, "025-al-furqan-2019-07-08-07-43-57.mp3", 697],
-  [32, null, "032-as-sajda-2021-11-10-09-39-36.mp3", 1147],
-  [36, null, "036-ya-seen-2019-07-08-08-43-59.mp3", 779],
-  [40, null, "040-ghafir-2019-07-08-08-43-12.mp3", 879],
-  [44, null, "044-ad-dukhan-2021-11-10-09-40-13.mp3", 1087],
-  [46, null, "046-al-ahqaf-2021-11-10-09-40-31.mp3", 740],
-  [53, null, "053-an-najm-2019-07-08-08-46-46.mp3", 526],
-  [55, null, "055-ar-rahman-2021-11-10-09-40-46.mp3", 562],
-  [56, null, "056-al-waqia-2021-11-10-09-41-04.mp3", 603],
-  [59, null, "059-al-hashr-2021-11-10-09-41-29.mp3", 1225],
-  [61, null, "061-as-saff-2019-07-08-08-35-26.mp3", 885],
-  [63, null, "063-al-munafiqoon-2019-07-08-08-04-31.mp3", 550],
-  [67, null, "067-al-mulk-2021-11-10-09-41-46.mp3", 354],
-  [72, null, "072-al-jinn-2019-07-08-07-47-54.mp3", 683],
-  [73, null, "073-al-muzzammil-2021-11-10-09-42-06.mp3", 700],
-  [75, null, "075-al-qiyama-2019-07-08-07-38-55.mp3", 695],
-  [76, null, "076-al-insan-2021-11-10-09-42-32.mp3", 1273],
-  [78, null, "078-an-naba-2021-11-10-09-42-49.mp3", 294],
-  [79, null, "079-an-naziat-2019-07-08-08-48-50.mp3", 889],
-  [80, null, "080-abasa-2019-07-08-07-40-10.mp3", 544],
-  [86, null, "086-at-tariq-2019-07-08-08-35-58.mp3", 243],
-  [89, null, "089-al-fajr-2019-07-08-08-48-34.mp3", 552],
-  [90, null, "090-al-balad-2019-07-08-08-33-37.mp3", 280],
-  [91, null, "091-ash-shams-2021-11-10-09-43-09.mp3", 249],
-  [92, null, "092-al-lail-2021-11-10-09-43-22.mp3", 180],
-  [93, "Ad-Duha, Ash-Sharh, At-Tin", "surah-ad-duha--ash-sharh-at-teen-2019-07-08-07-42-10.mp3", 826],
-  [99, null, "099-az-zalzala-2019-07-08-08-36-23.mp3", 107],
-  [100, null, "100-al-adiyat-2019-07-08-07-35-43.mp3", 155],
-  [101, null, "101-al-qaria-2019-07-08-08-45-56.mp3", 63],
-  [102, null, "102-at-takathur-2019-07-08-08-47-12.mp3", 69],
-  [103, null, "103-al-asr-2019-07-08-07-42-47.mp3", 48],
-  [105, null, "105-al-fil-2019-07-08-07-43-05.mp3", 70],
-];
-const omarTracks = () => OMAR_EPISODES.map(([n, t, f, d]) => ({ ref: 'oh:' + f, kind: 'quran', title: t || surahName(n), ar: surahAr(n), surah: n, artist: OMAR, url: OMAR_POD + f, duration: d }));
-
 const MINE_KEY = 'blourr-recitateurs';
 const mine = () => { try { return JSON.parse(localStorage.getItem(MINE_KEY) || '[]'); } catch { return []; } };
 const saveMine = (l) => localStorage.setItem(MINE_KEY, JSON.stringify(l));
@@ -123,12 +76,7 @@ async function findReciter(id) {
 async function reciterTracks(r) {
   if (r.server) return listOf(r).map((n) => mqTrack(r, n));
   await loadRows();
-  const up = rows.filter((x) => x.kind === 'quran' && sameArtist(x.artist, r.artist)).map(rowTrack);
-  if (r.id !== 'omar-hisham') return up;
-  // podcast + fichiers envoyés : une sourate complète envoyée remplace celle du podcast
-  const full = new Set(up.filter((t) => t.surah && t.title === surahName(t.surah)).map((t) => t.surah));
-  const pod = omarTracks().filter((t) => !(full.has(t.surah) && t.title === surahName(t.surah)));
-  return [...pod, ...up].sort((a, b) => (a.surah || 999) - (b.surah || 999));
+  return rows.filter((x) => x.kind === 'quran' && sameArtist(x.artist, r.artist)).map(rowTrack);
 }
 
 // ---------- Petits éléments ----------
@@ -323,7 +271,7 @@ function reciterView(id) {
           h('div', { class: 'ec-hero-t' },
             r.top ? h('i', { class: 'ec-top' }, 'Top ' + r.top) : null,
             h('h1', {}, r.name), r.ar ? h('div', { class: 'ar ec-hero-ar' }, r.ar) : null,
-            h('div', { class: 'muted small' }, tracks.length + (r.id === 'omar-hisham' ? ' récitations · podcast Quran Central' : (tracks.length > 1 ? ' sourates' : ' sourate') + (r.riwaya ? ' · ' + r.riwaya.replace(/ - .*/, '') : r.server ? ' · Hafs' : ' · tes fichiers'))),
+            h('div', { class: 'muted small' }, tracks.length + (tracks.length > 1 ? ' sourates' : ' sourate') + (r.riwaya ? ' · ' + r.riwaya.replace(/ - .*/, '') : r.server ? ' · Hafs' : ' · tes fichiers')),
             follow)),
         tracks.length ? playButtons(async () => tracks) : null,
         tracks.length > 8 ? h('div', { class: 'ec-pad' }, search) : null,

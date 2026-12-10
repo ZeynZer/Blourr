@@ -152,7 +152,7 @@ async function loadCurrent(autoplay, startAt = 0, fresh = false) {
       const seek = () => { try { audio.currentTime = startAt; } catch { /* rien */ } };
       audio.addEventListener('loadedmetadata', seek, { once: true });
     }
-    if (autoplay) await audio.play().catch((e) => { if (e.name !== 'AbortError') throw e; });
+    if (autoplay) await audio.play().catch((e) => { if (e.name !== 'AbortError' && e.name !== 'NotSupportedError') throw e; });
   } catch (e) {
     bus.dispatchEvent(Object.assign(new Event('error'), { error: e }));
   }
@@ -215,8 +215,12 @@ audio.addEventListener('error', () => {
   if (!t || !audio.src) return;
   // URL signée expirée : on en redemande une, une seule fois
   if (t.key && retried !== t.ref) { retried = t.ref; loadCurrent(true, audio.currentTime || 0, true); return; }
-  bus.dispatchEvent(Object.assign(new Event('error'), { error: new Error('Lecture impossible : ' + (t.title || 'piste')) }));
+  const now = Date.now();
+  if (lastErr.ref === t.ref && now - lastErr.at < 4000) return;
+  lastErr = { ref: t.ref, at: now };
+  bus.dispatchEvent(Object.assign(new Event('error'), { error: new Error('Lecture impossible : ' + (t.title || 'piste') + ' (la source ne répond pas)') }));
 });
+let lastErr = { ref: null, at: 0 };
 for (const ev of ['play', 'pause', 'playing', 'waiting']) audio.addEventListener(ev, () => { emit('state'); updatePosition(); });
 audio.addEventListener('playing', () => { retried = null; });
 let lastSave = 0;
