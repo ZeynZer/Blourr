@@ -4,6 +4,7 @@ import { resizeImage } from './media.js';
 import { cat, loadCatalog, titleById } from './catalog.js';
 import { openDetail } from './cine.js';
 import { donateSettingsCard, costLabel } from './donate.js';
+import { mp3Card } from './mp3card.js';
 
 const CORS = `[
   {
@@ -93,6 +94,7 @@ export function profileView() {
     usageCard(),
     state.isAdmin ? storageCard() : null,
     state.isAdmin ? encoderCard() : null,
+    state.isAdmin ? mp3Card() : null,
     state.isAdmin ? familyCard() : null,
     state.isAdmin ? donateSettingsCard() : null,
     state.isAdmin ? membersCard() : null,

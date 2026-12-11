@@ -8,6 +8,7 @@ import { sb, state, uploadMany, removeKeys } from './api.js';
 import { go } from './router.js';
 import { SURAHS, surahName, surahAr } from './surahs.js';
 import * as A from './audio.js';
+import { convertToMp3, mp3Name, isVideoFile } from './mp3conv.js';
 
 // ---------- Récitateurs ----------
 const MQ_API = 'https://www.mp3quran.net/api/v3/reciters?language=eng';
@@ -766,7 +767,8 @@ function durationOf(file) {
     a.src = u;
   });
 }
-function uploadSheet({ kind = 'quran', artist } = {}) {
+export const openUpload = (opts) => uploadSheet(opts);
+function uploadSheet({ kind = 'quran', artist, files: preset } = {}) {
   sheet((close) => {
     const kindSel = h('select', { class: 'select' }, h('option', { value: 'quran' }, 'Coran'), h('option', { value: 'nasheed' }, 'Nasheed'));
     kindSel.value = kind;
@@ -777,8 +779,9 @@ function uploadSheet({ kind = 'quran', artist } = {}) {
       if (kindSel.value === 'nasheed' && artistInp.value === OMAR) artistInp.value = '';
       preview();
     });
-    const files = h('input', { type: 'file', accept: 'audio/*,.mp3,.m4a,.aac,.ogg,.opus,.wav,.flac', multiple: true, class: 'hidden' });
-    const pickBtn = h('button', { class: 'btn block', onclick: () => files.click() }, icon('file'), 'Choisir les fichiers audio');
+    const files = h('input', { type: 'file', accept: 'audio/*,video/mp4,video/quicktime,.mp3,.m4a,.aac,.ogg,.opus,.wav,.flac,.mp4,.m4v,.mov', multiple: true, class: 'hidden' });
+    const pickBtn = h('button', { class: 'btn block', onclick: () => files.click() }, icon('file'), 'Choisir des fichiers audio ou vidéo');
+    const step = h('div', { class: 'small muted hidden', style: { margin: '8px 0 4px' } });
     const list = h('div', { class: 'ec-up-list' });
     const bar = h('div', { class: 'bar hidden' }, h('i'));
     const send = h('button', { class: 'btn primary block', disabled: true }, icon('upload'), h('span', {}, 'Envoyer'));
@@ -791,7 +794,7 @@ function uploadSheet({ kind = 'quran', artist } = {}) {
         titleInp.addEventListener('input', () => { it.title = titleInp.value; });
         const sel = surahSelect(it.surah);
         const row = h('div', { class: 'ec-up' + (q && !it.surah ? ' warn' : '') },
-          h('div', { class: 'ec-up-top' }, h('span', { class: 'grow' }, it.file.name), h('span', { class: 'small muted' }, bytes(it.file.size))),
+          h('div', { class: 'ec-up-top' }, h('span', { class: 'grow' }, it.file.name), isVideoFile(it.file) ? h('span', { class: 'small ec-vid' }, 'vidéo → MP3') : null, h('span', { class: 'small muted' }, bytes(it.file.size))),
           q ? sel : null,
           !q || !it.surah ? titleInp : null);
         sel.addEventListener('change', () => { it.surah = +sel.value || null; preview(); });
@@ -800,7 +803,9 @@ function uploadSheet({ kind = 'quran', artist } = {}) {
       send.disabled = !picked.length;
       send.lastChild.textContent = picked.length ? `Envoyer ${picked.length} fichier${picked.length > 1 ? 's' : ''}` : 'Envoyer';
     }
-    files.addEventListener('change', () => { picked = [...files.files].map((f) => ({ file: f, surah: surahFromName(f.name), title: baseName(f.name) })); preview(); });
+    const setFiles = (list) => { picked = [...list].map((f) => ({ file: f, surah: surahFromName(f.name), title: baseName(f.name) })); preview(); };
+    files.addEventListener('change', () => setFiles(files.files));
+    if (preset?.length) setTimeout(() => setFiles(preset), 0);
     send.addEventListener('click', async () => {
       const who = artistInp.value.trim();
       if (!who) { errToast(kindSel.value === 'quran' ? 'Indique le récitateur' : 'Indique l\'artiste'); return; }
@@ -810,6 +815,15 @@ function uploadSheet({ kind = 'quran', artist } = {}) {
       send.disabled = true; pickBtn.disabled = true; bar.classList.remove('hidden');
       try {
         const items = []; const meta = [];
+        // les vidéos sont d'abord converties en MP3, sur l'appareil
+        const vids = picked.filter((it) => isVideoFile(it.file));
+        for (let i = 0; i < vids.length; i++) {
+          const it = vids[i];
+          step.classList.remove('hidden');
+          const blob = await convertToMp3(it.file, { onProgress: (p) => { step.textContent = `Conversion en MP3 ${vids.length > 1 ? `(${i + 1}/${vids.length}) ` : ''}: ${Math.round(p * 100)} %`; bar.firstChild.style.width = Math.round(p * 100) + '%'; } });
+          it.file = new File([blob], mp3Name(it.file.name), { type: 'audio/mpeg' });
+        }
+        step.textContent = 'Envoi…';
         for (const it of picked) {
           const f = it.file;
           const key = `c/audio/${uid()}.${ext(f.name)}`;
@@ -823,13 +837,13 @@ function uploadSheet({ kind = 'quran', artist } = {}) {
         await loadRows(true);
         toast(`${meta.length} fichier${meta.length > 1 ? 's' : ''} ajouté${meta.length > 1 ? 's' : ''} ✓`);
         close();
-      } catch (e) { errToast(e); send.disabled = false; pickBtn.disabled = false; }
+      } catch (e) { errToast(e); send.disabled = false; pickBtn.disabled = false; step.classList.add('hidden'); preview(); }
     });
     return [h('h2', {}, 'Ajouter des fichiers audio'),
       h('div', { class: 'field' }, h('label', {}, 'Type'), kindSel),
       h('div', { class: 'field' }, h('label', {}, 'Récitateur / artiste'), artistInp),
-      h('p', { class: 'muted small', style: { marginTop: '-4px' } }, 'Pour le Coran, le numéro de sourate est lu dans le nom du fichier (« 001.mp3 », « 18 - Al Kahf.mp3 »…).'),
-      files, pickBtn, list, bar, h('div', { style: { height: '12px' } }), send];
+      h('p', { class: 'muted small', style: { marginTop: '-4px' } }, 'Pour le Coran, le numéro de sourate est lu dans le nom du fichier (« 001.mp3 », « 18 - Al Kahf.mp3 »…). Les vidéos MP4 sont converties en MP3 avant l\'envoi.'),
+      files, pickBtn, list, step, bar, h('div', { style: { height: '12px' } }), send];
   });
 }
 
