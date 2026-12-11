@@ -864,3 +864,13 @@ body.mode-ecoute.has-mini .view { padding-bottom: calc(var(--nav-h) + var(--safe
 .np-bottom .sp-ib { color: rgba(255,255,255,.8); }
 .np-bottom .sp-ib.on { color: var(--sp-acc); }
 @media (min-width: 760px) { .np { padding-left: calc(50vw - 280px); padding-right: calc(50vw - 280px); } .sp-hello, .sp-shortcuts { max-width: 900px; } .sp-shortcuts { grid-template-columns: repeat(4, 1fr); } }
+
+/* Convertisseur MP4 → MP3 (Profil, admin) */
+.mp3-job { margin-top: 14px; padding: 12px; border-radius: 14px; background: var(--surface2); }
+.mp3-name { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; margin-bottom: 10px; }
+.mp3-name svg { width: 18px; height: 18px; color: var(--muted); flex: none; }
+.mp3-name .grow { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp3-job.done .mp3-name svg { color: var(--ok); }
+.mp3-audio { width: 100%; height: 40px; }
+.ec-vid { color: var(--sp-acc); font-weight: 600; white-space: nowrap; }
+.mp3-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
