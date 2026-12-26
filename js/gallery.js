@@ -80,7 +80,7 @@ export function galleryView({ albumId = null, tab = 'all' } = {}) {
       content.replaceChildren(h('div', { class: 'empty' },
         h('div', { class: 'em-ic' }, icon(filter === 'file' ? 'file' : filter === 'video' ? 'video' : 'images')),
         h('h3', {}, albumId ? 'Album vide' : what ? `Aucun ${what} pour l'instant` : 'Rien ici pour l\'instant'),
-        h('p', {}, album?.private ? 'Ajoute ici tes fichiers privés : personne d\'autre ne les verra.' : 'Ajoute les premiers souvenirs de la famille.'),
+        h('p', {}, album?.private && album.created_by !== state.profile?.id ? 'Cet album est encore vide.' : album?.private ? 'Ajoute ici tes fichiers privés : seuls toi (et ceux qui ont le code, si tu en mets un) les verront.' : 'Ajoute les premiers souvenirs de la famille.'),
         h('button', { class: 'btn primary', onclick: () => pickFiles() }, icon('upload'), 'Ajouter')));
       return;
     }
@@ -175,19 +175,64 @@ export function galleryView({ albumId = null, tab = 'all' } = {}) {
   // ---- albums
   async function renderAlbums() {
     content.replaceChildren(h('div', { class: 'center-load' }, h('div', { class: 'spinner' })));
-    const [{ data: albums }, { data: med }] = await Promise.all([
+    const [{ data: albums }, { data: med }, { data: locked }] = await Promise.all([
       sb.from('albums').select('*').order('created_at', { ascending: false }),
       sb.from('media').select('album_id, thumb_key, created_at').not('album_id', 'is', null).order('created_at', { ascending: false }),
+      sb.rpc('locked_albums'),
     ]);
+    const shared = new Set((locked || []).filter((l) => l.unlocked).map((l) => l.id)); // albums ouverts avec le code
+    const closed = (locked || []).filter((l) => !l.unlocked);
     const counts = {}; const covers = {};
     for (const m of med || []) { counts[m.album_id] = (counts[m.album_id] || 0) + 1; if (!covers[m.album_id] && m.thumb_key) covers[m.album_id] = m.thumb_key; }
     const grid = h('div', { class: 'albums' },
       h('div', { class: 'album-card new', onclick: () => newAlbum() }, h('div', { class: 'cover' }, icon('plus')), h('div', { class: 't' }, 'Nouvel album'), h('div', { class: 'c' }, ' ')),
       (albums || []).sort((a, b) => (b.private ? 1 : 0) - (a.private ? 1 : 0)).map((a) => h('div', { class: 'album-card' + (a.private ? ' private' : ''), onclick: () => go('#/album/' + a.id) },
-        h('div', { class: 'cover' }, covers[a.id] ? lazyImg(covers[a.id]) : icon(a.private ? 'lock' : 'album'), a.private ? h('span', { class: 'lock-badge' }, icon('lock'), 'Privé') : null),
+        h('div', { class: 'cover' }, covers[a.id] ? lazyImg(covers[a.id]) : icon(a.private ? 'lock' : 'album'), a.private ? h('span', { class: 'lock-badge' }, icon('lock'), shared.has(a.id) ? 'Avec code' : 'Privé') : null),
         h('div', { class: 't' }, a.name),
-        h('div', { class: 'c' }, `${counts[a.id] || 0} élément${(counts[a.id] || 0) > 1 ? 's' : ''}`))));
+        h('div', { class: 'c' }, `${counts[a.id] || 0} élément${(counts[a.id] || 0) > 1 ? 's' : ''}`))),
+      closed.map((a) => h('div', { class: 'album-card private locked', onclick: () => unlockAlbum(a) },
+        h('div', { class: 'cover' }, icon('lock'), h('span', { class: 'lock-badge' }, icon('lock'), 'Code requis')),
+        h('div', { class: 't' }, a.name),
+        h('div', { class: 'c' }, `${a.items} élément${a.items > 1 ? 's' : ''} · touche pour entrer le code`))));
     content.replaceChildren(grid);
+  }
+
+  async function unlockAlbum(a) {
+    const code = await promptBox(`🔒 ${a.name}`, { placeholder: 'Code donné par l\'administrateur', ok: 'Ouvrir' });
+    if (!code) return;
+    const { data, error } = await sb.rpc('album_unlock', { aid: a.id, try_code: code });
+    if (error) return errToast(error);
+    if (!data) return errToast('Code incorrect.');
+    toast('Album débloqué'); go('#/album/' + a.id);
+  }
+
+  async function codeSheet() {
+    const { data } = await sb.rpc('album_code_get', { aid: albumId });
+    const cur = data?.[0];
+    const inp = h('input', { class: 'input', placeholder: 'Nouveau code (4 caractères min.)', value: cur?.code || '', autocapitalize: 'off', autocomplete: 'off' });
+    const reset = h('input', { type: 'checkbox' });
+    sheet((close) => [
+      h('h2', {}, 'Code d\'accès'),
+      h('p', { class: 'small muted', style: { marginTop: '-6px' } }, cur
+        ? `Ceux qui entrent ce code voient l'album. ${cur.members} membre${cur.members > 1 ? 's' : ''} y ${cur.members > 1 ? 'ont' : 'a'} accès.`
+        : 'Choisis un code : les membres qui l\'entrent pourront voir cet album (et y ajouter des fichiers). Les autres voient seulement qu\'il existe.'),
+      inp,
+      cur ? h('div', { class: 'row', style: { justifyContent: 'space-between', margin: '14px 0 4px' } },
+        h('div', { class: 'grow' }, h('div', { style: { fontWeight: 600 } }, 'Retirer les accès déjà donnés'), h('div', { class: 'small muted' }, 'Ils devront entrer le nouveau code.')),
+        h('label', { class: 'switch' }, reset, h('span'))) : null,
+      h('button', { class: 'btn primary block', style: { marginTop: '16px' }, onclick: async () => {
+        const code = inp.value.trim();
+        if (code.length < 4) return errToast('Le code doit faire au moins 4 caractères.');
+        const { error } = await sb.rpc('album_code_set', { aid: albumId, new_code: code, reset: reset.checked });
+        if (error) return errToast(error);
+        close(); toast('Code enregistré');
+      } }, icon('check'), cur ? 'Changer le code' : 'Activer le code'),
+      cur ? h('button', { class: 'btn block danger', style: { marginTop: '8px' }, onclick: async () => {
+        const { error } = await sb.rpc('album_code_set', { aid: albumId, new_code: null });
+        if (error) return errToast(error);
+        close(); toast('Code enlevé : l\'album est de nouveau visible que par toi');
+      } }, icon('x'), 'Enlever le code') : null,
+    ]);
   }
 
   function newAlbum() {
@@ -215,8 +260,23 @@ export function galleryView({ albumId = null, tab = 'all' } = {}) {
   }
 
   async function albumActions() {
+    const guest = album?.private && album.created_by !== state.profile.id; // ouvert avec le code
+    if (guest) {
+      return sheet((close) => [
+        h('h2', {}, album.name),
+        h('p', { class: 'small muted', style: { marginTop: '-6px' } }, 'Tu as accès à cet album grâce au code.'),
+        h('button', { class: 'list-btn danger', onclick: async () => {
+          close();
+          if (!(await confirmBox('Ne plus voir cet album ?', 'Il faudra entrer le code à nouveau pour le revoir.', 'Retirer', false))) return;
+          const { error } = await sb.from('album_access').delete().eq('album_id', albumId).eq('user_id', state.profile.id);
+          if (error) return errToast(error);
+          go('#/galerie/albums');
+        } }, icon('x'), 'Retirer de mes albums'),
+      ]);
+    }
     sheet((close) => [
       h('h2', {}, album?.name || 'Album'),
+      state.isAdmin && album?.private && album.created_by === state.profile.id ? h('button', { class: 'list-btn', onclick: () => { close(); codeSheet(); } }, icon('lock'), 'Code d\'accès (partager avec un code)') : null,
       state.isAdmin && album?.created_by === state.profile.id ? h('button', { class: 'list-btn', onclick: async () => {
         close();
         const to = !album.private;

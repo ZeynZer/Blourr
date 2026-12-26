@@ -215,3 +215,8 @@ create table public.audio_playlists (
 create index audio_playlists_user_idx on public.audio_playlists (user_id, updated_at desc);
 alter table public.audio_playlists enable row level security;
 create policy "playlists perso" on public.audio_playlists for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+
+-- ===== Albums privés partagés par code (migration album_codes) =====
+-- Tables album_codes (code, sans policy), album_access (qui a débloqué), album_attempts (anti-essais)
+-- Fonctions : has_album_access, locked_albums, album_unlock, album_code_get, album_code_set
+-- Policies albums/media lecture : + public.has_album_access(...)

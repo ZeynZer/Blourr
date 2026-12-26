@@ -874,3 +874,5 @@ body.mode-ecoute.has-mini .view { padding-bottom: calc(var(--nav-h) + var(--safe
 .mp3-audio { width: 100%; height: 40px; }
 .ec-vid { color: var(--sp-acc); font-weight: 600; white-space: nowrap; }
 .mp3-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.album-card.locked .cover { background: linear-gradient(135deg, #2a2230, #17151c); }
+.album-card.locked .cover > svg { opacity: .55; }
