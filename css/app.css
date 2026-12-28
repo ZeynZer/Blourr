@@ -958,7 +958,7 @@ body.in-room .nav, body.in-room .dl-pill { display: none !important; }
 .mg-timer { flex: 1; display: flex; align-items: center; gap: 12px; }
 .mg-track { flex: 1; height: 8px; border-radius: 8px; background: var(--surface2); overflow: hidden; }
 .mg-track i { display: block; height: 100%; border-radius: 8px; background: var(--grad); transform-origin: left; }
-.mg-timer b { width: 1.4em; text-align: right; font-size: 24px; font-weight: 800; }
+.mg-timer b { min-width: 1.4em; text-align: right; font-size: 24px; font-weight: 800; }
 .mg-timer.hot b { color: var(--danger); }
 .mg-timer.hot .mg-track i { background: var(--danger); }
 .mg-flag { flex: 1; min-height: 90px; display: grid; place-items: center; container-type: size; }
@@ -1080,3 +1080,6 @@ button.mg-a:active { transform: scale(.98); }
 .bac-no svg { width: 20px; height: 20px; stroke-width: 2.6; }
 @media (min-width: 700px) { .bac-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 12px; } .bac-in { min-height: 64px; } }
 @media (prefers-reduced-motion: reduce) { .mg-count .bac-big.land { animation: none; } }
+.bac-no.half { font-size: 20px; font-weight: 700; }
+.bac-no.half.on { background: #ffc24d; color: #241800; }
+.bac-card { gap: 8px; } .bac-card > .avatar { margin-right: 4px; }

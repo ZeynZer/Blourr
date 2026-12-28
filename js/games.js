@@ -1,7 +1,7 @@
 // ======================================================================
 // Mini-jeux en famille : un salon, un code, tout le monde joue en direct
 // ======================================================================
-import { h, icon, avatar, toast, errToast, confirmBox, promptBox } from './ui.js';
+import { h, icon, avatar, toast, errToast, confirmBox, promptBox, clock } from './ui.js';
 import { state } from './api.js';
 import { go } from './router.js';
 import { openRoom, now, newCode } from './room.js';
@@ -213,7 +213,7 @@ function roomView(code) {
     const fill = h('i'); const num = h('b'); const el = h('div', { class: 'mg-timer' }, h('div', { class: 'mg-track' }, fill), num);
     let end = 0; let anim = null; let t = null;
     const upd = () => {
-      const left = Math.max(0, Math.ceil((end - now()) / 1000)); num.textContent = left; el.classList.toggle('hot', left <= 5);
+      const left = Math.max(0, Math.ceil((end - now()) / 1000)); num.textContent = left >= 60 ? clock(left) : left; el.classList.toggle('hot', left <= 5);
     };
     return { el, set(from, to) {
       end = to; anim?.cancel();
@@ -245,11 +245,11 @@ function roomView(code) {
         h('span', { class: 'mg-entry-ic' }, icon(g.ic)), h('span', { class: 'grow' }, h('b', {}, g.name), h('small', {}, g.desc)), c.game === g.id ? icon('check') : null))),
       isB ? [
         opt('Manches', 'n', [[3, '3'], [5, '5'], [8, '8']], b, setB),
-        opt('Chrono', 'sec', [[60, '1 min'], [90, '1 min 30'], [120, '2 min']], b, setB),
+        opt('Minutes', 'sec', [[60, '1'], [120, '2'], [180, '3'], [300, '5'], [600, '10']], b, setB),
         h('div', { class: 'bac-cats' }, h('div', { class: 'row' }, h('span', { class: 'grow' }, 'Catégories'), h('small', {}, `${b.cats.length} sur ${MAX_CATS} max`)),
           h('div', { class: 'bac-chips' }, [...new Set([...CATS, ...b.cats])].map((x) => h('button', { class: b.cats.includes(x) ? 'on' : '', disabled: !boss, onclick: () => toggleCat(x) }, x)),
             boss ? h('button', { class: 'add', onclick: addCat }, icon('plus'), 'Autre') : null)),
-        h('p', { class: 'muted small mg-rule' }, 'Mot trouvé par toi seul : 10. Même mot qu\'un autre : 5. Faux ou vide : 0. Le premier qui a tout rempli peut dire stop.'),
+        h('p', { class: 'muted small mg-rule' }, 'Mot trouvé par toi seul : 10. Même mot qu\'un autre ou demi-point : 5. Faux ou vide : 0. Le premier qui a tout rempli peut dire stop.'),
       ] : [
         opt('Manches', 'n', [[5, '5'], [10, '10'], [20, '20']]),
         opt('Chrono', 'sec', [[8, '8 s'], [12, '12 s'], [20, '20 s']]),

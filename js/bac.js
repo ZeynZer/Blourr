@@ -6,14 +6,14 @@ import { h, icon } from './ui.js';
 import { now } from './room.js';
 
 export const CATS = ['Prénom', 'Pays', 'Ville', 'Animal', 'Fruit ou légume', 'Métier', 'Objet', 'Plat', 'Film ou série', 'Célébrité', 'Marque', 'Sport', 'Couleur', 'Vêtement'];
-export const BAC = { n: 5, sec: 90, cats: ['Prénom', 'Pays', 'Animal', 'Fruit ou légume', 'Métier', 'Objet'] };
+export const BAC = { n: 5, sec: 120, cats: ['Prénom', 'Pays', 'Animal', 'Fruit ou légume', 'Métier', 'Objet'] };
 export const MIN_CATS = 3; export const MAX_CATS = 8;
 
 const LETTERS = 'ABCDEFGHIJLMNOPRSTV'; // sans K, Q, U, W, X, Y, Z : trop frustrant
 const T_LETTER = 2000; // la lettre s'affiche avant de pouvoir écrire
 const T_STOP = 5000; // il reste 5 s aux autres après un « Stop ! »
 const T_SEND = 700; // temps laissé aux derniers mots pour arriver
-const T_VOTE = 25000; // par catégorie, sauf si tout le monde est prêt avant
+const T_VOTE = 45000; // par catégorie, sauf si tout le monde est prêt avant
 const T_BOARD = 4200;
 
 export function drawLetters(n, avoid) {
@@ -52,10 +52,13 @@ export function bacGame(ctx) {
       const no = on.filter((v) => v !== id && dataOf('vt', v)?.l.includes(`${ci}:${id}`));
       const jury = on.filter((v) => v !== id).length;
       const good = !!w && startsWith(w, letter);
-      return { id, w, no, good, need: Math.floor(jury / 2) + 1, ok: good && !(jury && no.length > jury / 2) };
+      // demi-point : voté par les autres, ou reconnu par le joueur lui-même. Un refus compte aussi comme « pas 10 ».
+      const half = on.filter((v) => dataOf('vt', v)?.l.includes(`h${ci}:${id}`));
+      const cut = half.includes(id) || (half.length > 0 && half.length + no.length > jury / 2);
+      return { id, w, no, half, cut, good, need: Math.floor(jury / 2) + 1, ok: good && !(jury && no.length > jury / 2) };
     });
     const count = {}; for (const x of list) if (x.ok) count[same(x.w)] = (count[same(x.w)] || 0) + 1;
-    for (const x of list) x.pts = !x.ok ? 0 : count[same(x.w)] > 1 ? 5 : 10;
+    for (const x of list) { x.dup = x.ok && count[same(x.w)] > 1; x.pts = !x.ok ? 0 : x.dup || x.cut ? 5 : 10; }
     return list;
   }
   function scoreRound() {
@@ -197,10 +200,12 @@ export function bacGame(ctx) {
       const m = mine(); if (S().phase !== 'v' || S().ci !== ci) return;
       room.put('vt', { r: s.r, l: m.l, ok: ci }); refresh(); drawCrowd();
     } });
-    const toggle = (id) => {
+    // un seul avis par mot : refusé ou demi-point, un second appui l'annule
+    const toggle = (id, pre = '') => {
       if (S().phase !== 'v' || S().ci !== ci) return;
-      const m = mine(); const k = `${ci}:${id}`;
-      room.put('vt', { r: s.r, ok: m.ok, l: m.l.includes(k) ? m.l.filter((x) => x !== k) : [...m.l, k] });
+      const m = mine(); const k = `${pre}${ci}:${id}`;
+      const l = m.l.filter((x) => x !== `${ci}:${id}` && x !== `h${ci}:${id}`);
+      room.put('vt', { r: s.r, ok: m.ok, l: m.l.includes(k) ? l : [...l, k] });
       navigator.vibrate?.(10); refresh();
     };
     function refresh() {
@@ -211,13 +216,18 @@ export function bacGame(ctx) {
         if (!c || c.w !== x.w) {
           const pt = h('b', { class: 'bac-pt' }); const why = h('small');
           const no = x.w && x.good && x.id !== me() ? h('button', { class: 'bac-no', 'aria-label': `Refuser « ${x.w} »`, onclick: () => toggle(x.id) }, icon('x')) : null;
-          const el = h('div', { class: 'bac-card' }, face(x.id), h('div', { class: 'grow' }, h('span', { class: 'bac-who' }, nameOf(x.id)), h('div', { class: 'bac-w' }, x.w || 'Rien'), why), no, pt);
+          const hf = x.w && x.good && room.order().length > 1 ? h('button', { class: 'bac-no half', 'aria-label': `Demi-point pour « ${x.w} »`, onclick: () => toggle(x.id, 'h') }, '½') : null;
+          const el = h('div', { class: 'bac-card' }, face(x.id), h('div', { class: 'grow' }, h('span', { class: 'bac-who' }, nameOf(x.id)), h('div', { class: 'bac-w' }, x.w || 'Rien'), why), hf, no, pt);
           if (c) c.el.replaceWith(el); else list.append(el);
-          c = cards[x.id] = { el, pt, why, no, w: x.w };
+          c = cards[x.id] = { el, pt, why, no, hf, w: x.w };
         }
         c.pt.textContent = x.pts ? '+' + x.pts : '0';
         c.el.className = 'bac-card' + (x.pts === 10 ? ' p10' : x.pts === 5 ? ' p5' : ' p0') + (!x.w ? ' none' : '');
-        c.why.textContent = !x.w ? '' : !x.good ? `Ne commence pas par ${L}` : !x.ok ? 'Refusé par la famille' : x.no.length ? `${x.no.length} refus sur ${x.need} nécessaire${x.need > 1 ? 's' : ''}` : x.pts === 5 ? 'Même réponse' : '';
+        const votes = [x.half.length && !x.cut && !x.dup ? `½ : ${x.half.length} sur ${x.need}` : '', x.no.length ? `Refus : ${x.no.length} sur ${x.need}` : ''].filter(Boolean).join(', ');
+        c.why.textContent = !x.w ? '' : !x.good ? `Ne commence pas par ${L}` : !x.ok ? 'Refusé par la famille' : votes || (x.dup ? 'Même réponse' : x.cut ? 'Demi-point' : '');
+        c.hf?.classList.toggle('on', x.half.includes(me()));
+        c.hf?.setAttribute('aria-pressed', x.half.includes(me()));
+        c.hf?.classList.toggle('hidden', x.dup && !x.half.includes(me())); // déjà à 5
         c.no?.classList.toggle('on', x.no.includes(me()));
         c.no?.setAttribute('aria-pressed', x.no.includes(me()));
       }
@@ -227,7 +237,7 @@ export function bacGame(ctx) {
     stage.replaceChildren(h('div', { class: 'bac' },
       h('div', { class: 'bac-head' }, h('div', { class: 'bac-letter' }, L), h('div', { class: 'grow' }, h('div', { class: 'bac-r' }, `${ci + 1} / ${s.g.cats.length}`), timer.el)),
       h('h2', { class: 'bac-cat' }, s.g.cats[ci]),
-      h('p', { class: 'muted small bac-tip' }, others ? 'Une réponse fausse ? Touche la croix pour la refuser.' : 'Vérifie tes réponses.'),
+      h('p', { class: 'muted small bac-tip' }, others ? '✕ refuse un mot faux. ½ donne 5 points, par exemple pour le même mot mal écrit.' : 'Vérifie tes réponses.'),
       h('div', { class: 'mg-scroll grow' }, list), h('div', { class: 'mg-cta' }, cta)));
     refresh();
     live = { refresh };
