@@ -7,6 +7,7 @@ import { cineView } from './cine.js';
 import { studioView } from './studio.js';
 import { profileView } from './profile.js';
 import { familyView } from './family.js';
+import { gamesView } from './games.js';
 import { downloadsView } from './downloads.js';
 import { openPlayer } from './player.js';
 import { listenView, mountListen } from './listen.js';
@@ -47,9 +48,10 @@ function route() {
   else if (sec === 'studio') view = studioView(p.slice(1));
   else if (sec === 'profil') view = profileView();
   else if (sec === 'famille') view = familyView();
+  else if (sec === 'jeux') view = gamesView(p[1]);
   else if (sec === 'telechargements') view = downloadsView({ openPlayer });
   else { go('#/cine', true); return; }
-  const navSec = sec === 'album' ? 'galerie' : (sec === 'studio' || sec === 'telechargements') ? 'cine' : sec;
+  const navSec = sec === 'album' ? 'galerie' : (sec === 'studio' || sec === 'telechargements') ? 'cine' : sec === 'jeux' ? 'famille' : sec;
   nav?.querySelectorAll('a').forEach((a) => a.classList.toggle('active', a.dataset.sec === navSec));
   document.body.classList.toggle('mode-ecoute', sec === 'ecoute');
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', sec === 'ecoute' ? '#121212' : navSec === 'cine' ? '#0c0c0e' : '#07070b');

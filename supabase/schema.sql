@@ -220,3 +220,14 @@ create policy "playlists perso" on public.audio_playlists for all to authenticat
 -- Tables album_codes (code, sans policy), album_access (qui a débloqué), album_attempts (anti-essais)
 -- Fonctions : has_album_access, locked_albums, album_unlock, album_code_get, album_code_set
 -- Policies albums/media lecture : + public.has_album_access(...)
+
+-- ===== Mini-jeux (migration mini_jeux_realtime) =====
+-- Salons = canaux Realtime privés « jeu:CODE », réservés aux membres. Rien n'est stocké en base.
+create policy "jeux lecture" on realtime.messages for select to authenticated
+  using ((select realtime.topic()) like 'jeu:%' and (select public.is_member()) and extension in ('broadcast','presence'));
+create policy "jeux envoi" on realtime.messages for insert to authenticated
+  with check ((select realtime.topic()) like 'jeu:%' and (select public.is_member()) and extension in ('broadcast','presence'));
+create or replace function public.server_now() returns double precision
+language sql volatile set search_path = '' as $$ select extract(epoch from clock_timestamp()) * 1000 $$;
+revoke all on function public.server_now() from public, anon;
+grant execute on function public.server_now() to authenticated;

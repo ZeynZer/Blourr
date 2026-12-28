@@ -5,6 +5,7 @@ import { openDetail } from './cine.js';
 import { openViewer } from './gallery.js';
 import { donateCard } from './donate.js';
 import { episodesOf } from './catalog.js';
+import { gamesCard } from './games.js';
 
 // ======================================================================
 // La famille : tous les inscrits, leur photo et leurs films préférés
@@ -13,7 +14,7 @@ export function familyView() {
   const root = h('div', { class: 'view' });
   const grid = h('div', { class: 'fam-grid' }, h('div', { class: 'center-load', style: { gridColumn: '1/-1' } }, h('div', { class: 'spinner' })));
   const liveBox = h('div');
-  root.append(h('div', { class: 'topbar' }, h('h1', {}, 'Famille')), liveBox, donateCard(), grid);
+  root.append(h('div', { class: 'topbar' }, h('h1', {}, 'Famille')), liveBox, gamesCard(), donateCard(), grid);
   let presence = {};
   let profilesCache = null; let sharedCache = {};
 
