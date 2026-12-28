@@ -38,7 +38,10 @@ export function openRoom(code, { create = false, initial, onState, onAnswers, on
     if (S && s.seq < S.seq) return;
     Object.assign(people, s.people || {});
     // on garde les réponses déjà reçues, même si l'expéditeur ne les avait pas encore
-    if (S?.g && s.g && S.g.id === s.g.id) s.ans = mergeAns(S.ans, s.ans);
+    if (S?.g && s.g && S.g.id === s.g.id) {
+      s.ans = mergeAns(S.ans, s.ans);
+      for (const k of LIVE) s[k] = mergeLast(S[k], s[k]);
+    }
     S = s;
     clearTimeout(failT); clearInterval(helloT); clearTimeout(replyT);
     onState(S);
@@ -75,6 +78,11 @@ export function openRoom(code, { create = false, initial, onState, onAnswers, on
       .on('broadcast', { event: 'ans' }, ({ payload }) => {
         if (!S?.g || payload.g !== S.g.id) return;
         S.ans = mergeAns(S.ans, { [payload.id]: payload.a });
+        onAnswers();
+      })
+      .on('broadcast', { event: 'put' }, ({ payload: p }) => {
+        if (!S?.g || p.g !== S.g.id || !LIVE.includes(p.k)) return;
+        S[p.k] = mergeLast(S[p.k], { [p.id]: p.d });
         onAnswers();
       })
       .on('broadcast', { event: 'emo' }, ({ payload }) => onEmoji(payload.id, payload.l))
@@ -127,6 +135,13 @@ export function openRoom(code, { create = false, initial, onState, onAnswers, on
 
   return {
     me, code, send, update, people,
+    // donnée d'un joueur (mots, votes) : la plus récente gagne
+    put(k, d) {
+      if (!S?.g) return;
+      const v = { ...d, n: Math.max(Date.now(), (S[k]?.[me]?.n || 0) + 1) };
+      S[k] = { ...S[k], [me]: v };
+      send('put', { g: S.g.id, k, id: me, d: v });
+    },
     get S() { return S; }, set S(v) { S = v; },
     get joined() { return joined; }, get clockOk() { return synced; },
     online: () => online, order, leader, isLeader: () => leader() === me,
@@ -137,6 +152,13 @@ export function openRoom(code, { create = false, initial, onState, onAnswers, on
       if (ch) { sb.removeChannel(ch).catch(() => {}); ch = null; }
     },
   };
+}
+
+const LIVE = ['w', 'vt'];
+function mergeLast(a = {}, b = {}) {
+  const out = { ...a };
+  for (const [id, d] of Object.entries(b)) if (d && (!out[id] || d.n > out[id].n)) out[id] = d;
+  return out;
 }
 
 // a, b : { idJoueur: [ [choix, ms] | null, … ] }

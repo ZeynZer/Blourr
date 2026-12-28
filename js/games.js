@@ -1,15 +1,17 @@
 // ======================================================================
 // Mini-jeux en famille : un salon, un code, tout le monde joue en direct
 // ======================================================================
-import { h, icon, avatar, toast, errToast, confirmBox } from './ui.js';
+import { h, icon, avatar, toast, errToast, confirmBox, promptBox } from './ui.js';
 import { state } from './api.js';
 import { go } from './router.js';
 import { openRoom, now, newCode } from './room.js';
+import { bacGame, BAC, CATS, MIN_CATS, MAX_CATS } from './bac.js';
 import { NAMES, flagUrl, drawQuestions } from './flags.js';
 
 // Pour ajouter un jeu plus tard : une entrée ici, choisie par l'hôte dans le salon
 const GAMES = [
   { id: 'flags', name: 'Drapeaux', desc: 'Un drapeau, quatre pays, un chrono.', ic: 'flag' },
+  { id: 'bac', name: 'Petit bac', desc: 'Une lettre, des mots, stop !', ic: 'edit' },
 ];
 const CFG = { game: 'flags', n: 10, sec: 12, level: 'connus' };
 const EMOJIS = ['😂', '🔥', '❤️', '😱', '👏', '😭', '🤡', '😎'];
@@ -89,9 +91,9 @@ function roomView(code) {
 
   const room = openRoom(code, {
     create: created,
-    initial: { status: 'lobby', cfg: { ...CFG }, g: null },
-    onState: () => { preload(); tick(true); },
-    onAnswers: () => { drawCrowd(); tick(); },
+    initial: { status: 'lobby', cfg: { ...CFG, bac: BAC }, g: null },
+    onState: () => { preload(); tick(true); if (isBac()) bac.refresh(); },
+    onAnswers: () => { drawCrowd(); bac.refresh(); tick(); },
     onEmoji: (id, l) => { if (Array.isArray(l)) burst(l.slice(0, 12), id); },
     onPlayers: () => { drawCrowd(); if (room?.S?.status === 'lobby' || room?.S?.status === 'end') tick(true); },
     onFail: (why) => {
@@ -106,9 +108,11 @@ function roomView(code) {
   // ------------ calculs partagés par tous les téléphones
   const me = () => room.me;
   const S = () => room.S;
-  const inGame = () => { const s = S(); return [...new Set([...room.order(), ...Object.keys(s.ans || {})])].filter((id) => room.people[id]); };
+  const isBac = () => room.S?.g?.game === 'bac';
+  const inGame = () => { const s = S(); return [...new Set([...room.order(), ...Object.keys(s.ans || {}), ...Object.keys(s.pts || {}), ...Object.keys(s.w || {})])].filter((id) => room.people[id]); };
   // classement après la manche r (points en quarts : +4 juste, −1 faux ; égalité : le plus rapide)
   function ranking(r) {
+    if (isBac()) return bac.rank(r);
     const s = S();
     const rows = inGame().map((id) => {
       let q = 0, ms = 0, ok = 0, bad = 0, last = null;
@@ -120,15 +124,23 @@ function roomView(code) {
       return { id, q, ms, ok, bad, last };
     });
     rows.sort((a, b) => b.q - a.q || b.ok - a.ok || a.ms - b.ms || (a.id < b.id ? -1 : 1));
-    rows.forEach((x, i) => { x.rank = i; });
+    rows.forEach((x, i) => { x.rank = i; x.txt = pts(x.q); x.many = Math.abs(x.q) >= 8; x.sg = x.last; x.dl = x.last > 0 ? '+1' : x.last < 0 ? '−0,25' : '0'; });
     return rows;
   }
 
   // ------------ déroulé
+  const bac = bacGame({ room, stage, timers, inGame, face, nameOf: (id) => (id === me() ? 'Toi' : room.people[id]?.n || 'Joueur'), makeTimer, drawCrowd: () => drawCrowd(), drawBoard: () => drawBoard() });
+  const usedL = new Set(); // lettres déjà sorties
+  const bacCfg = () => ({ ...BAC, ...S().cfg.bac });
   function start() {
     const c = S().cfg;
+    if (c.game === 'bac') {
+      const b = bacCfg(); const p = bac.newGame(b, usedL); const at = now() + bac.start;
+      room.update({ status: 'play', ans: {}, r: 0, ...p, g: { ...p.g, id: Math.random().toString(36).slice(2, 10) }, at, end: at + b.sec * 1000 });
+      return;
+    }
     room.update({
-      status: 'play', ans: {}, r: 0, phase: 'q', at: now() + START,
+      status: 'play', ans: {}, w: {}, vt: {}, pts: {}, r: 0, phase: 'q', at: now() + START,
       g: { id: Math.random().toString(36).slice(2, 10), n: c.n, sec: c.sec, qs: drawQuestions(c.n, c.level, used) },
     });
   }
@@ -138,7 +150,7 @@ function roomView(code) {
   }
   function preload() {
     const g = S()?.g;
-    if (!g || flagsFor === g.id) return;
+    if (!g?.qs || flagsFor === g.id) return;
     flagsFor = g.id; flags = {}; pick = null;
     for (const q of g.qs) { const i = new Image(); i.src = flagUrl(q.c); i.decode?.().catch(() => {}); i.alt = 'Drapeau à deviner'; i.draggable = false; flags[q.c] = i; }
   }
@@ -146,7 +158,11 @@ function roomView(code) {
   function tick(force) {
     const s = room?.S; if (!s || closed) return;
     const t = now();
-    if (s.status === 'play') {
+    if (s.status === 'play' && isBac()) {
+      const sq = s.seq;
+      bac.step(t, room.isLeader() ? 0 : 2000 + room.order().indexOf(me()) * 600);
+      if (room.S.seq !== sq) return; // l'état vient de changer, l'écran est déjà à jour
+    } else if (s.status === 'play') {
       // chacun enchaîne tout seul à l'heure prévue, sans attendre de message
       if (s.phase === 'rev' && t >= s.next) {
         if (s.r + 1 >= s.g.n) s.status = 'end';
@@ -163,7 +179,7 @@ function roomView(code) {
     }
     let k = s.status;
     if (s.status === 'play') {
-      const sub = s.phase === 'q' ? (t < s.at ? 'cd' + Math.ceil((s.at - t) / 1000) : 'q') : t < s.at + T_ANS ? 'ans' : 'board';
+      const sub = isBac() ? bac.view(t) : s.phase === 'q' ? (t < s.at ? 'cd' + Math.ceil((s.at - t) / 1000) : 'q') : t < s.at + T_ANS ? 'ans' : 'board';
       k = `${s.g.id}:${s.r}:${sub}`;
     } else if (s.status === 'end') k = s.g.id + ':end';
     if (k === key && !(force && (s.status === 'lobby' || s.status === 'end'))) return;
@@ -171,6 +187,7 @@ function roomView(code) {
     root.dataset.phase = s.status === 'play' ? k.split(':')[2].replace(/\d/g, '') : s.status;
     if (s.status === 'lobby') drawLobby();
     else if (s.status === 'end') { if (same) drawEndActions(); else drawPodium(); }
+    else if (isBac()) bac.draw(k.split(':')[2]);
     else if (k.includes(':cd')) drawCountdown(Math.ceil((s.at - t) / 1000));
     else if (k.endsWith(':q')) drawQuestion();
     else if (k.endsWith(':ans')) drawAnswer();
@@ -188,8 +205,22 @@ function roomView(code) {
     for (const id of Object.keys(chips)) if (!ids.includes(id)) { chips[id].remove(); delete chips[id]; }
     ids.forEach((id) => {
       if (!chips[id]) { chips[id] = h('div', { class: 'mg-chip', title: room.people[id]?.n }, face(id), h('i', {}, icon('check'))); crowd.append(chips[id]); }
-      chips[id].classList.toggle('done', !!(playing && s.ans[id]?.[s.r]));
+      chips[id].classList.toggle('done', isBac() ? s.status === 'play' && bac.done(id) : !!(playing && s.ans[id]?.[s.r]));
     });
+  }
+  // barre de temps + secondes ; set(début, fin) la recale à tout moment
+  function makeTimer() {
+    const fill = h('i'); const num = h('b'); const el = h('div', { class: 'mg-timer' }, h('div', { class: 'mg-track' }, fill), num);
+    let end = 0; let anim = null; let t = null;
+    const upd = () => {
+      const left = Math.max(0, Math.ceil((end - now()) / 1000)); num.textContent = left; el.classList.toggle('hot', left <= 5);
+    };
+    return { el, set(from, to) {
+      end = to; anim?.cancel();
+      anim = fill.animate([{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }], { duration: to - from, fill: 'forwards' });
+      anim.currentTime = Math.max(0, now() - from); upd();
+      if (!t) { t = setInterval(() => { if (el.isConnected) upd(); else if (now() > end) clearInterval(t); }, 200); timers.push(t); }
+    } };
   }
   function face(id, cls = '') { const p = room.people[id] || {}; return avatar({ display_name: p.n, color: p.c, avatar_key: p.k }, cls); }
   const nameOf = (id) => (room.people[id]?.n || 'Joueur') + (id === me() ? ' (toi)' : '');
@@ -197,9 +228,11 @@ function roomView(code) {
   // ------------ salon d'attente
   function drawLobby() {
     const s = S(); const boss = room.isLeader(); const c = s.cfg; const ids = room.order();
+    const scroll = stage.querySelector('.mg-lobby')?.scrollTop || 0;
+    const isB = c.game === 'bac'; const b = bacCfg(); const setB = (patch) => set({ bac: { ...bacCfg(), ...patch } });
     const set = (patch) => { if (boss) room.update({ cfg: { ...S().cfg, ...patch } }); };
-    const opt = (label, k, list) => h('div', { class: 'mg-opt' }, h('span', {}, label),
-      h('div', { class: 'seg' }, list.map(([v, t]) => h('button', { class: c[k] === v ? 'active' : '', disabled: !boss, onclick: () => set({ [k]: v }) }, t))));
+    const opt = (label, k, list, from = c, save = set) => h('div', { class: 'mg-opt' }, h('span', {}, label),
+      h('div', { class: 'seg' }, list.map(([v, t]) => h('button', { class: from[k] === v ? 'active' : '', disabled: !boss, onclick: () => save({ [k]: v }) }, t))));
     stage.replaceChildren(h('div', { class: 'mg-lobby' },
       h('div', { class: 'mg-codebox' },
         h('span', { class: 'muted small' }, 'Code du salon'),
@@ -210,13 +243,35 @@ function roomView(code) {
         h('span', {}, id === me() ? 'Toi' : room.people[id]?.n)))),
       h('div', { class: 'mg-games' }, GAMES.map((g) => h('button', { class: 'mg-game' + (c.game === g.id ? ' on' : ''), disabled: !boss, onclick: () => set({ game: g.id }) },
         h('span', { class: 'mg-entry-ic' }, icon(g.ic)), h('span', { class: 'grow' }, h('b', {}, g.name), h('small', {}, g.desc)), c.game === g.id ? icon('check') : null))),
-      opt('Manches', 'n', [[5, '5'], [10, '10'], [20, '20']]),
-      opt('Chrono', 'sec', [[8, '8 s'], [12, '12 s'], [20, '20 s']]),
-      opt('Pays', 'level', [['connus', 'Connus'], ['tous', 'Les 195']]),
-      h('p', { class: 'muted small mg-rule' }, 'Bonne réponse : +1. Erreur : −0,25. Pas de réponse : 0. À égalité, le plus rapide passe devant.'),
+      isB ? [
+        opt('Manches', 'n', [[3, '3'], [5, '5'], [8, '8']], b, setB),
+        opt('Chrono', 'sec', [[60, '1 min'], [90, '1 min 30'], [120, '2 min']], b, setB),
+        h('div', { class: 'bac-cats' }, h('div', { class: 'row' }, h('span', { class: 'grow' }, 'Catégories'), h('small', {}, `${b.cats.length} sur ${MAX_CATS} max`)),
+          h('div', { class: 'bac-chips' }, [...new Set([...CATS, ...b.cats])].map((x) => h('button', { class: b.cats.includes(x) ? 'on' : '', disabled: !boss, onclick: () => toggleCat(x) }, x)),
+            boss ? h('button', { class: 'add', onclick: addCat }, icon('plus'), 'Autre') : null)),
+        h('p', { class: 'muted small mg-rule' }, 'Mot trouvé par toi seul : 10. Même mot qu\'un autre : 5. Faux ou vide : 0. Le premier qui a tout rempli peut dire stop.'),
+      ] : [
+        opt('Manches', 'n', [[5, '5'], [10, '10'], [20, '20']]),
+        opt('Chrono', 'sec', [[8, '8 s'], [12, '12 s'], [20, '20 s']]),
+        opt('Pays', 'level', [['connus', 'Connus'], ['tous', 'Les 195']]),
+        h('p', { class: 'muted small mg-rule' }, 'Bonne réponse : +1. Erreur : −0,25. Pas de réponse : 0. À égalité, le plus rapide passe devant.'),
+      ],
       h('div', { class: 'mg-cta' }, boss
         ? h('button', { class: 'btn primary block', onclick: start }, icon('play'), ids.length > 1 ? `Lancer à ${ids.length}` : 'Lancer en solo')
         : h('div', { class: 'mg-hold' }, `${room.people[room.leader()]?.n || 'L\'hôte'} va lancer la partie`))));
+    stage.firstElementChild.scrollTop = scroll;
+  }
+  function toggleCat(x) {
+    const l = bacCfg().cats; const on = l.includes(x);
+    if (on && l.length <= MIN_CATS) return toast(`Garde au moins ${MIN_CATS} catégories`);
+    if (!on && l.length >= MAX_CATS) return toast(`${MAX_CATS} catégories maximum : enlève-en une d'abord`);
+    room.update({ cfg: { ...S().cfg, bac: { ...bacCfg(), cats: on ? l.filter((y) => y !== x) : [...l, x] } } });
+  }
+  async function addCat() {
+    const v = (await promptBox('Nouvelle catégorie', { placeholder: 'Ex : Chose dans la cuisine', ok: 'Ajouter' }))?.slice(0, 28);
+    if (!v || !room.isLeader() || S().status !== 'lobby') return;
+    const known = [...CATS, ...bacCfg().cats].find((y) => y.toLowerCase() === v.toLowerCase());
+    if (!known || !bacCfg().cats.includes(known)) toggleCat(known || v);
   }
   async function invite() {
     const url = location.origin + location.pathname + '#/jeux/' + code;
@@ -290,12 +345,12 @@ function roomView(code) {
     const from = (x) => (prev[x.id] ? prev[x.id].rank : x.rank);
     const rows = cur.map((x) => {
       const p = prev[x.id]; const up = p ? p.rank - x.rank : 0;
-      const score = h('b', { class: 'mg-sc' }, pts(p ? p.q : 0));
+      const score = h('b', { class: 'mg-sc' }, p ? p.txt : '0');
       const rank = h('span', { class: 'mg-rk' }, String(from(x) + 1));
       const el = h('div', { class: 'mg-row' + (x.id === me() ? ' mine' : '') + (up > 0 ? ' up' : '') }, rank, face(x.id),
         h('div', { class: 'grow mg-nm' }, nameOf(x.id)),
         up ? h('span', { class: 'mg-mv ' + (up > 0 ? 'u' : 'd') }, (up > 0 ? '▲ ' : '▼ ') + Math.abs(up)) : null,
-        h('span', { class: 'mg-dl ' + (x.last > 0 ? 'ok' : x.last < 0 ? 'ko' : '') }, x.last > 0 ? '+1' : x.last < 0 ? '−0,25' : '0'), score);
+        h('span', { class: 'mg-dl ' + (x.sg > 0 ? 'ok' : x.sg < 0 ? 'ko' : '') }, x.dl), score);
       el.style.transform = `translateY(${from(x) * H}px)`;
       return { el, x, score, rank };
     });
@@ -306,9 +361,9 @@ function roomView(code) {
       h('p', { class: 'muted small' }, lastR ? 'Le podium arrive' : `Après ${s.r + 1} manche${s.r ? 's' : ''} sur ${s.g.n}`),
       h('div', { class: 'mg-scroll' }, list)));
     const go2 = () => rows.forEach(({ el, x, score, rank }) => {
-      el.classList.add('go'); el.style.transform = `translateY(${x.rank * H}px)`; score.textContent = pts(x.q); rank.textContent = x.rank + 1;
+      el.classList.add('go'); el.style.transform = `translateY(${x.rank * H}px)`; score.textContent = x.txt; rank.textContent = x.rank + 1;
     });
-    if (now() - s.at > T_ANS + 1200) go2(); else timers.push(setTimeout(go2, 550));
+    if (now() - s.at > (isBac() ? 0 : T_ANS) + 1200) go2(); else timers.push(setTimeout(go2, 550));
     const mineI = cur.findIndex((x) => x.id === me());
     timers.push(setTimeout(() => { const sc = stage.querySelector('.mg-scroll'); if (sc && mineI * H > sc.clientHeight - H) sc.scrollTo({ top: mineI * H - sc.clientHeight / 2, behavior: 'smooth' }); }, 1300));
   }
@@ -320,14 +375,14 @@ function roomView(code) {
     const mineR = R.find((x) => x.id === me());
     const step = (x, place) => (x ? h('div', { class: 'mg-pod p' + place },
       h('div', { class: 'mg-pod-who' }, place === 1 ? h('i', { class: 'mg-crown big' }, icon('crown')) : null, face(x.id, place === 1 ? 'xl' : 'lg'),
-        h('b', {}, x.id === me() ? 'Toi' : room.people[x.id]?.n), h('span', {}, `${pts(x.q)} pt${Math.abs(x.q) >= 8 ? 's' : ''}`)),
+        h('b', {}, x.id === me() ? 'Toi' : room.people[x.id]?.n), h('span', {}, `${x.txt} pt${x.many ? 's' : ''}`)),
       h('div', { class: 'mg-pod-step' }, String(place))) : h('div', { class: 'mg-pod' }));
     endBox = h('div', { class: 'mg-cta' });
     stage.replaceChildren(h('div', { class: 'mg-end' },
       h('h2', {}, 'Podium'),
       h('div', { class: 'mg-podium' }, step(best[1], 2), step(best[0], 1), step(best[2], 3)),
-      mineR && (mineR.ok || mineR.bad) ? h('p', { class: 'mg-me' }, `Toi : ${mineR.ok} bonne${mineR.ok > 1 ? 's' : ''} réponse${mineR.ok > 1 ? 's' : ''} sur ${s.g.n}` + (mineR.ok ? `, en ${(mineR.ms / mineR.ok / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} s en moyenne` : '')) : null,
-      rest.length ? h('div', { class: 'mg-rest' }, rest.map((x) => h('div', { class: 'mg-row flat' + (x.id === me() ? ' mine' : '') }, h('span', { class: 'mg-rk' }, String(x.rank + 1)), face(x.id), h('div', { class: 'grow mg-nm' }, nameOf(x.id)), h('b', { class: 'mg-sc' }, pts(x.q))))) : null,
+      mineR && isBac() ? h('p', { class: 'mg-me' }, bac.meLine(mineR)) : mineR && (mineR.ok || mineR.bad) ? h('p', { class: 'mg-me' }, `Toi : ${mineR.ok} bonne${mineR.ok > 1 ? 's' : ''} réponse${mineR.ok > 1 ? 's' : ''} sur ${s.g.n}` + (mineR.ok ? `, en ${(mineR.ms / mineR.ok / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} s en moyenne` : '')) : null,
+      rest.length ? h('div', { class: 'mg-rest' }, rest.map((x) => h('div', { class: 'mg-row flat' + (x.id === me() ? ' mine' : '') }, h('span', { class: 'mg-rk' }, String(x.rank + 1)), face(x.id), h('div', { class: 'grow mg-nm' }, nameOf(x.id)), h('b', { class: 'mg-sc' }, x.txt)))) : null,
       endBox));
     drawEndActions();
     if (!calm.matches) timers.push(setTimeout(confetti, 1500));
@@ -399,6 +454,13 @@ function roomView(code) {
     if (e.key.length === 1 && i >= 0 && root.dataset.phase === 'q' && !e.metaKey && !e.ctrlKey) stage.choose?.(i);
   };
   document.addEventListener('keydown', keys);
+  const vv = window.visualViewport;
+  const fit = () => {
+    const kb = window.innerHeight - vv.height > 120;
+    root.classList.toggle('kb', kb);
+    root.style.height = kb ? vv.height + 'px' : ''; root.style.bottom = kb ? 'auto' : ''; root.style.top = kb ? vv.offsetTop + 'px' : '';
+  };
+  vv?.addEventListener('resize', fit); vv?.addEventListener('scroll', fit);
   async function quit() {
     if (S()?.status === 'play' && !(await confirmBox('Quitter la partie ?', 'Les autres continuent sans toi. Tu peux revenir avec le même code.', 'Quitter'))) return;
     try { sessionStorage.removeItem(CREATED); } catch { /* rien */ }
@@ -407,7 +469,7 @@ function roomView(code) {
   root.cleanup = () => {
     closed = true; room.close(); wake(false);
     timers.forEach((t) => { clearInterval(t); clearTimeout(t); });
-    document.removeEventListener('keydown', keys);
+    document.removeEventListener('keydown', keys); vv?.removeEventListener('resize', fit); vv?.removeEventListener('scroll', fit);
     document.body.classList.remove('in-room');
   };
   return root;
