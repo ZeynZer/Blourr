@@ -4,9 +4,12 @@
 // ======================================================================
 import { h, icon } from './ui.js';
 import { now } from './room.js';
+import { botPlan } from './bacbot.js';
+
+export const BOT = 'bot';
 
 export const CATS = ['Prénom', 'Pays', 'Ville', 'Animal', 'Fruit ou légume', 'Métier', 'Objet', 'Plat', 'Film ou série', 'Célébrité', 'Marque', 'Sport', 'Couleur', 'Vêtement'];
-export const BAC = { n: 5, sec: 120, cats: ['Prénom', 'Pays', 'Animal', 'Fruit ou légume', 'Métier', 'Objet'] };
+export const BAC = { n: 5, sec: 120, bot: '', cats: ['Prénom', 'Pays', 'Animal', 'Fruit ou légume', 'Métier', 'Objet'] };
 export const MIN_CATS = 3; export const MAX_CATS = 8;
 
 const LETTERS = 'ABCDEFGHIJLMNOPRSTV'; // sans K, Q, U, W, X, Y, Z : trop frustrant
@@ -40,7 +43,10 @@ export function bacGame(ctx) {
   const { room, stage, face, nameOf, makeTimer, drawCrowd, timers } = ctx;
   const S = () => room.S; const me = () => room.me;
   const dataOf = (k, id) => { const d = S()[k]?.[id]; return d && d.r === S().r ? d : null; };
-  const words = (id) => dataOf('w', id)?.l || [];
+  // le robot n'a que les mots qu'il a eu le temps d'écrire avant la fin
+  const botWords = (spent) => S().g.bot[S().r].map((x) => (x && x[1] <= spent ? x[0] : ''));
+  const words = (id) => (id === BOT ? (S().g.bot ? botWords(S().phase === 'w' ? Math.min(now(), S().end) - S().at : S().spent) : []) : dataOf('w', id)?.l || []);
+  const solo = () => room.order().length < 2;
   let live = null; // écran affiché : { kind, refresh }
   let readyAt = 0;
 
@@ -49,13 +55,13 @@ export function bacGame(ctx) {
     const s = S(); const letter = s.g.letters[s.r]; const ids = ctx.inGame(); const on = room.order();
     const list = ids.map((id) => {
       const w = (words(id)[ci] || '').trim();
-      const no = on.filter((v) => v !== id && dataOf('vt', v)?.l.includes(`${ci}:${id}`));
+      const no = on.filter((v) => dataOf('vt', v)?.l.includes(`${ci}:${id}`));
       const jury = on.filter((v) => v !== id).length;
       const good = !!w && startsWith(w, letter);
       // demi-point : voté par les autres, ou reconnu par le joueur lui-même. Un refus compte aussi comme « pas 10 ».
       const half = on.filter((v) => dataOf('vt', v)?.l.includes(`h${ci}:${id}`));
       const cut = half.includes(id) || (half.length > 0 && half.length + no.length > jury / 2);
-      return { id, w, no, half, cut, good, need: Math.floor(jury / 2) + 1, ok: good && !(jury && no.length > jury / 2) };
+      return { id, w, no, half, cut, good, need: Math.floor(jury / 2) + 1, ok: good && !no.includes(id) && !(jury && no.length > jury / 2) };
     });
     const count = {}; for (const x of list) if (x.ok) count[same(x.w)] = (count[same(x.w)] || 0) + 1;
     for (const x of list) { x.dup = x.ok && count[same(x.w)] > 1; x.pts = !x.ok ? 0 : x.dup || x.cut ? 5 : 10; }
@@ -81,10 +87,16 @@ export function bacGame(ctx) {
   }
 
   // ---------- déroulé
-  const newGame = (c, avoid) => ({ g: { game: 'bac', n: c.n, sec: c.sec, cats: c.cats, letters: drawLetters(c.n, avoid) }, w: {}, vt: {}, pts: {}, phase: 'w', stop: null });
+  const newGame = (c, avoid) => {
+    const letters = drawLetters(c.n, avoid);
+    return base({ game: 'bac', n: c.n, sec: c.sec, cats: c.cats, letters, bot: botPlan(c.bot, letters, c.cats) });
+  };
+  const base = (g) => ({ g, w: {}, vt: {}, pts: {}, phase: 'w', stop: null });
   const nextCat = (from) => { for (let c = from; c < S().g.cats.length; c++) if (ctx.inGame().some((id) => (words(id)[c] || '').trim())) return c; return -1; };
   function toCat(from) {
-    const t = now(); const c = nextCat(from);
+    const t = now();
+    if (S().phase === 'w') S().spent = S().end - S().at; // temps d'écriture réel (« Stop ! » compris)
+    const c = nextCat(from);
     if (c >= 0) room.update({ phase: 'v', ci: c, at: t, end: t + T_VOTE });
     else room.update({ phase: 'b', at: t, next: t + T_BOARD, pts: scoreRound() });
   }
@@ -95,7 +107,13 @@ export function bacGame(ctx) {
       if (s.r + 1 >= s.g.n) { s.status = 'end'; return; }
       s.r++; s.phase = 'w'; s.stop = null; s.at = s.next + T_LETTER; s.end = s.at + s.g.sec * 1000;
     } else if (s.phase === 'w') {
-      if (t > s.end + T_SEND + late) toCat(0);
+      if (t > s.end + T_SEND + late) { toCat(0); return; }
+      // le robot a tout rempli : lui aussi peut dire stop
+      const b = s.g.bot?.[s.r];
+      if (b && !s.stop && b.every(Boolean)) {
+        const at = s.at + Math.max(...b.map((x) => x[1])) + 2500;
+        if (t > at + late && t < s.end - T_STOP) room.update({ stop: BOT, end: t + T_STOP });
+      }
     } else {
       const ids = room.order(); const all = ids.length && ids.every((id) => (dataOf('vt', id)?.ok ?? -1) >= s.ci);
       if (!all) readyAt = 0; else if (!readyAt) readyAt = t;
@@ -215,8 +233,8 @@ export function bacGame(ctx) {
         let c = cards[x.id];
         if (!c || c.w !== x.w) {
           const pt = h('b', { class: 'bac-pt' }); const why = h('small');
-          const no = x.w && x.good && x.id !== me() ? h('button', { class: 'bac-no', 'aria-label': `Refuser « ${x.w} »`, onclick: () => toggle(x.id) }, icon('x')) : null;
-          const hf = x.w && x.good && room.order().length > 1 ? h('button', { class: 'bac-no half', 'aria-label': `Demi-point pour « ${x.w} »`, onclick: () => toggle(x.id, 'h') }, '½') : null;
+          const no = x.w && x.good && (x.id !== me() || solo()) ? h('button', { class: 'bac-no', 'aria-label': `Refuser « ${x.w} »`, onclick: () => toggle(x.id) }, icon('x')) : null;
+          const hf = x.w && x.good && ctx.inGame().length > 1 ? h('button', { class: 'bac-no half', 'aria-label': `Demi-point pour « ${x.w} »`, onclick: () => toggle(x.id, 'h') }, '½') : null;
           const el = h('div', { class: 'bac-card' }, face(x.id), h('div', { class: 'grow' }, h('span', { class: 'bac-who' }, nameOf(x.id)), h('div', { class: 'bac-w' }, x.w || 'Rien'), why), hf, no, pt);
           if (c) c.el.replaceWith(el); else list.append(el);
           c = cards[x.id] = { el, pt, why, no, hf, w: x.w };
@@ -224,7 +242,7 @@ export function bacGame(ctx) {
         c.pt.textContent = x.pts ? '+' + x.pts : '0';
         c.el.className = 'bac-card' + (x.pts === 10 ? ' p10' : x.pts === 5 ? ' p5' : ' p0') + (!x.w ? ' none' : '');
         const votes = [x.half.length && !x.cut && !x.dup ? `½ : ${x.half.length} sur ${x.need}` : '', x.no.length ? `Refus : ${x.no.length} sur ${x.need}` : ''].filter(Boolean).join(', ');
-        c.why.textContent = !x.w ? '' : !x.good ? `Ne commence pas par ${L}` : !x.ok ? 'Refusé par la famille' : votes || (x.dup ? 'Même réponse' : x.cut ? 'Demi-point' : '');
+        c.why.textContent = !x.w ? '' : !x.good ? `Ne commence pas par ${L}` : !x.ok ? 'Refusé' : votes || (x.dup ? 'Même réponse' : x.cut ? 'Demi-point' : '');
         c.hf?.classList.toggle('on', x.half.includes(me()));
         c.hf?.setAttribute('aria-pressed', x.half.includes(me()));
         c.hf?.classList.toggle('hidden', x.dup && !x.half.includes(me())); // déjà à 5
@@ -233,7 +251,7 @@ export function bacGame(ctx) {
       }
       const ok = mine().ok >= ci; cta.disabled = ok; cta.textContent = ok ? 'En attente des autres…' : 'C\'est bon';
     }
-    const others = room.order().length > 1;
+    const others = ctx.inGame().length > 1;
     stage.replaceChildren(h('div', { class: 'bac' },
       h('div', { class: 'bac-head' }, h('div', { class: 'bac-letter' }, L), h('div', { class: 'grow' }, h('div', { class: 'bac-r' }, `${ci + 1} / ${s.g.cats.length}`), timer.el)),
       h('h2', { class: 'bac-cat' }, s.g.cats[ci]),
@@ -246,7 +264,7 @@ export function bacGame(ctx) {
   return {
     newGame, step, view, draw, rank, start: 1800 + T_LETTER,
     refresh: () => live?.refresh(),
-    done: (id) => { const s = S(); return s.phase === 'v' ? (dataOf('vt', id)?.ok ?? -1) >= s.ci : s.phase === 'w' && now() >= s.at && s.g.cats.every((_, i) => startsWith(words(id)[i], s.g.letters[s.r])); },
+    done: (id) => { const s = S(); return s.phase === 'v' ? id === BOT || (dataOf('vt', id)?.ok ?? -1) >= s.ci : s.phase === 'w' && now() >= s.at && s.g.cats.every((_, i) => startsWith(words(id)[i], s.g.letters[s.r])); },
     meLine: (x) => `Toi : ${x.uniq} réponse${x.uniq > 1 ? 's' : ''} que personne d'autre n'a trouvée${x.uniq > 1 ? 's' : ''}`,
   };
 }

@@ -5,7 +5,8 @@ import { h, icon, avatar, toast, errToast, confirmBox, promptBox, clock } from '
 import { state } from './api.js';
 import { go } from './router.js';
 import { openRoom, now, newCode } from './room.js';
-import { bacGame, BAC, CATS, MIN_CATS, MAX_CATS } from './bac.js';
+import { LEVELS } from './bacbot.js';
+import { bacGame, BOT, BAC, CATS, MIN_CATS, MAX_CATS } from './bac.js';
 import { NAMES, flagUrl, drawQuestions } from './flags.js';
 
 // Pour ajouter un jeu plus tard : une entrée ici, choisie par l'hôte dans le salon
@@ -105,11 +106,13 @@ function roomView(code) {
     },
   });
 
+  room.people[BOT] = { n: 'Robot', c: '#3a3a48', k: null };
+
   // ------------ calculs partagés par tous les téléphones
   const me = () => room.me;
   const S = () => room.S;
   const isBac = () => room.S?.g?.game === 'bac';
-  const inGame = () => { const s = S(); return [...new Set([...room.order(), ...Object.keys(s.ans || {}), ...Object.keys(s.pts || {}), ...Object.keys(s.w || {})])].filter((id) => room.people[id]); };
+  const inGame = () => { const s = S(); return [...new Set([...room.order(), ...(s.g?.bot ? [BOT] : []), ...Object.keys(s.ans || {}), ...Object.keys(s.pts || {}), ...Object.keys(s.w || {})])].filter((id) => room.people[id]); };
   // classement après la manche r (points en quarts : +4 juste, −1 faux ; égalité : le plus rapide)
   function ranking(r) {
     if (isBac()) return bac.rank(r);
@@ -201,7 +204,7 @@ function roomView(code) {
   function drawCrowd() {
     const s = room?.S; if (!s) return;
     const playing = s.status === 'play' && s.phase === 'q' && now() >= s.at;
-    const ids = room.order();
+    const ids = [...room.order(), ...(isBac() && s.g.bot ? [BOT] : [])];
     for (const id of Object.keys(chips)) if (!ids.includes(id)) { chips[id].remove(); delete chips[id]; }
     ids.forEach((id) => {
       if (!chips[id]) { chips[id] = h('div', { class: 'mg-chip', title: room.people[id]?.n }, face(id), h('i', {}, icon('check'))); crowd.append(chips[id]); }
@@ -222,7 +225,7 @@ function roomView(code) {
       if (!t) { t = setInterval(() => { if (el.isConnected) upd(); else if (now() > end) clearInterval(t); }, 200); timers.push(t); }
     } };
   }
-  function face(id, cls = '') { const p = room.people[id] || {}; return avatar({ display_name: p.n, color: p.c, avatar_key: p.k }, cls); }
+  function face(id, cls = '') { if (id === BOT) return h('div', { class: 'avatar bot ' + cls }, icon('bot')); const p = room.people[id] || {}; return avatar({ display_name: p.n, color: p.c, avatar_key: p.k }, cls); }
   const nameOf = (id) => (room.people[id]?.n || 'Joueur') + (id === me() ? ' (toi)' : '');
 
   // ------------ salon d'attente
@@ -240,16 +243,18 @@ function roomView(code) {
         h('button', { class: 'btn sm', onclick: invite }, icon('share'), 'Inviter')),
       h('div', { class: 'mg-people' }, ids.map((id) => h('div', { class: 'mg-person' },
         h('div', { class: 'av-wrap' }, face(id, 'lg'), id === room.leader() ? h('i', { class: 'mg-crown', title: 'Hôte' }, icon('crown')) : null),
-        h('span', {}, id === me() ? 'Toi' : room.people[id]?.n)))),
+        h('span', {}, id === me() ? 'Toi' : room.people[id]?.n))),
+        isB && LEVELS[b.bot] ? h('div', { class: 'mg-person' }, h('div', { class: 'av-wrap' }, face(BOT, 'lg')), h('span', {}, 'Robot')) : null),
       h('div', { class: 'mg-games' }, GAMES.map((g) => h('button', { class: 'mg-game' + (c.game === g.id ? ' on' : ''), disabled: !boss, onclick: () => set({ game: g.id }) },
         h('span', { class: 'mg-entry-ic' }, icon(g.ic)), h('span', { class: 'grow' }, h('b', {}, g.name), h('small', {}, g.desc)), c.game === g.id ? icon('check') : null))),
       isB ? [
         opt('Manches', 'n', [[3, '3'], [5, '5'], [8, '8']], b, setB),
         opt('Minutes', 'sec', [[60, '1'], [120, '2'], [180, '3'], [300, '5'], [600, '10']], b, setB),
+        opt('Robot', 'bot', [['', 'Sans'], ...Object.entries(LEVELS).map(([k, l]) => [k, l.name])], b, setB),
         h('div', { class: 'bac-cats' }, h('div', { class: 'row' }, h('span', { class: 'grow' }, 'Catégories'), h('small', {}, `${b.cats.length} sur ${MAX_CATS} max`)),
           h('div', { class: 'bac-chips' }, [...new Set([...CATS, ...b.cats])].map((x) => h('button', { class: b.cats.includes(x) ? 'on' : '', disabled: !boss, onclick: () => toggleCat(x) }, x)),
             boss ? h('button', { class: 'add', onclick: addCat }, icon('plus'), 'Autre') : null)),
-        h('p', { class: 'muted small mg-rule' }, 'Mot trouvé par toi seul : 10. Même mot qu\'un autre ou demi-point : 5. Faux ou vide : 0. Le premier qui a tout rempli peut dire stop.'),
+        h('p', { class: 'muted small mg-rule' }, 'Mot trouvé par toi seul : 10. Même mot qu\'un autre ou demi-point : 5. Faux ou vide : 0. Le premier qui a tout rempli peut dire stop.' + (LEVELS[b.bot] && b.cats.some((x) => !CATS.includes(x)) ? ' Le robot laisse vides les catégories que tu as ajoutées.' : '')),
       ] : [
         opt('Manches', 'n', [[5, '5'], [10, '10'], [20, '20']]),
         opt('Chrono', 'sec', [[8, '8 s'], [12, '12 s'], [20, '20 s']]),
@@ -257,7 +262,7 @@ function roomView(code) {
         h('p', { class: 'muted small mg-rule' }, 'Bonne réponse : +1. Erreur : −0,25. Pas de réponse : 0. À égalité, le plus rapide passe devant.'),
       ],
       h('div', { class: 'mg-cta' }, boss
-        ? h('button', { class: 'btn primary block', onclick: start }, icon('play'), ids.length > 1 ? `Lancer à ${ids.length}` : 'Lancer en solo')
+        ? h('button', { class: 'btn primary block', onclick: start }, icon('play'), ids.length > 1 ? `Lancer à ${ids.length}` + (isB && LEVELS[b.bot] ? ' + le robot' : '') : isB && LEVELS[b.bot] ? 'Jouer contre le robot' : 'Lancer en solo')
         : h('div', { class: 'mg-hold' }, `${room.people[room.leader()]?.n || 'L\'hôte'} va lancer la partie`))));
     stage.firstElementChild.scrollTop = scroll;
   }

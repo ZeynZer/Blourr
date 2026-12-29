@@ -1083,3 +1083,5 @@ button.mg-a:active { transform: scale(.98); }
 .bac-no.half { font-size: 20px; font-weight: 700; }
 .bac-no.half.on { background: #ffc24d; color: #241800; }
 .bac-card { gap: 8px; } .bac-card > .avatar { margin-right: 4px; }
+.avatar.bot { background: #3a3a48; color: #fff; }
+.avatar.bot svg { width: 60%; height: 60%; }
