@@ -1,3 +1,4 @@
+import { choosePhoto, setPhoto } from './photo.js';
 import { h, icon, toast, errToast, confirmBox, promptBox, bytes, avatar, sheet } from './ui.js';
 import { sb, state, r2, STORAGE_LIMIT, putUrls, putFile, removeKeys, lazyImg, encode } from './api.js';
 import { resizeImage } from './media.js';
@@ -25,15 +26,10 @@ export function profileView() {
   const drawAv = () => avBox.replaceChildren(avatar(p, 'xl'), h('div', { class: 'cam' }, icon('images')));
   drawAv();
   async function changePhoto() {
-    const choose = (accept) => new Promise((res) => {
-      const inp = h('input', { type: 'file', accept, style: { display: 'none' } });
-      inp.addEventListener('change', () => { res(inp.files[0]); inp.remove(); });
-      document.body.append(inp); inp.click();
-    });
     const actions = [];
     sheet((close) => [
       h('h2', {}, 'Photo de profil'),
-      h('button', { class: 'list-btn', onclick: async () => { close(); upload(await choose('image/*')); } }, icon('images'), 'Choisir une photo'),
+      h('button', { class: 'list-btn', onclick: async () => { close(); upload(await choosePhoto()); } }, icon('images'), 'Choisir une photo'),
       p.avatar_key ? h('button', { class: 'list-btn danger', onclick: async () => {
         close();
         const old = p.avatar_key;
@@ -43,23 +39,7 @@ export function profileView() {
       } }, icon('trash'), 'Retirer la photo') : null,
       actions,
     ]);
-    async function upload(file) {
-      if (!file) return;
-      if (state.configured === false) return errToast('Le stockage n\'est pas encore configuré.');
-      try {
-        toast('Envoi de la photo…');
-        const { blob } = await resizeImage(file, { mode: 'cover', w: 480, h: 480, q: 0.86 });
-        const key = `g/${p.id}/avatar_${Date.now().toString(36)}.jpg`;
-        const urls = await putUrls([key]);
-        await putFile(urls[key], blob, 'image/jpeg');
-        const old = p.avatar_key;
-        const { error } = await sb.from('profiles').update({ avatar_key: key }).eq('id', p.id);
-        if (error) throw error;
-        p.avatar_key = key; drawAv();
-        if (old) removeKeys([old]).catch(() => {});
-        toast('Photo mise à jour');
-      } catch (e) { errToast(e); }
-    }
+    async function upload(file) { if (await setPhoto(file)) drawAv(); }
   }
   const av = { set textContent(v) { drawAv(); } };
   root.append(

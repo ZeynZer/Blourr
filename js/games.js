@@ -5,6 +5,7 @@ import { h, icon, avatar, toast, errToast, confirmBox, promptBox, clock } from '
 import { state } from './api.js';
 import { go } from './router.js';
 import { openRoom, now, newCode } from './room.js';
+import { ucGame, fit as ucFit, mix, maxInf, UC, UC_MIN } from './undercover.js';
 import { LEVELS } from './bacbot.js';
 import { bacGame, BOT, BAC, CATS, MIN_CATS, MAX_CATS } from './bac.js';
 import { NAMES, flagUrl, drawQuestions } from './flags.js';
@@ -13,6 +14,7 @@ import { NAMES, flagUrl, drawQuestions } from './flags.js';
 const GAMES = [
   { id: 'flags', name: 'Drapeaux', desc: 'Un drapeau, quatre pays, un chrono.', ic: 'flag' },
   { id: 'bac', name: 'Petit bac', desc: 'Une lettre, des mots, stop !', ic: 'edit' },
+  { id: 'uc', name: 'Undercover', desc: 'Un intrus parmi vous. Trouvez-le.', ic: 'spy' },
 ];
 const CFG = { game: 'flags', n: 10, sec: 12, level: 'connus' };
 const EMOJIS = ['😂', '🔥', '❤️', '😱', '👏', '😭', '🤡', '😎'];
@@ -93,8 +95,8 @@ function roomView(code) {
   const room = openRoom(code, {
     create: created,
     initial: { status: 'lobby', cfg: { ...CFG, bac: BAC }, g: null },
-    onState: () => { preload(); tick(true); if (isBac()) bac.refresh(); },
-    onAnswers: () => { drawCrowd(); bac.refresh(); tick(); },
+    onState: () => { preload(); tick(true); mod()?.refresh(); },
+    onAnswers: () => { drawCrowd(); mod()?.refresh(); tick(); },
     onEmoji: (id, l) => { if (Array.isArray(l)) burst(l.slice(0, 12), id); },
     onPlayers: () => { drawCrowd(); if (room?.S?.status === 'lobby' || room?.S?.status === 'end') tick(true); },
     onFail: (why) => {
@@ -112,10 +114,11 @@ function roomView(code) {
   const me = () => room.me;
   const S = () => room.S;
   const isBac = () => room.S?.g?.game === 'bac';
+  const mod = () => ({ bac, uc })[room.S?.g?.game]; // moteur du jeu en cours (les drapeaux sont gérés ici)
   const inGame = () => { const s = S(); return [...new Set([...room.order(), ...(s.g?.bot ? [BOT] : []), ...Object.keys(s.ans || {}), ...Object.keys(s.pts || {}), ...Object.keys(s.w || {})])].filter((id) => room.people[id]); };
   // classement après la manche r (points en quarts : +4 juste, −1 faux ; égalité : le plus rapide)
   function ranking(r) {
-    if (isBac()) return bac.rank(r);
+    if (mod()) return mod().rank(r);
     const s = S();
     const rows = inGame().map((id) => {
       let q = 0, ms = 0, ok = 0, bad = 0, last = null;
@@ -133,10 +136,17 @@ function roomView(code) {
 
   // ------------ déroulé
   const bac = bacGame({ room, stage, timers, inGame, face, nameOf: (id) => (id === me() ? 'Toi' : room.people[id]?.n || 'Joueur'), makeTimer, drawCrowd: () => drawCrowd(), drawBoard: () => drawBoard() });
+  const uc = ucGame({ room, stage, timers, inGame, face, nameOf: (id) => (id === me() ? 'Toi' : room.people[id]?.n || 'Joueur'), makeTimer, drawCrowd: () => drawCrowd(), drawBoard: () => drawBoard() });
   const usedL = new Set(); // lettres déjà sorties
   const bacCfg = () => ({ ...BAC, ...S().cfg.bac });
   function start() {
     const c = S().cfg;
+    if (c.game === 'uc') {
+      if (room.order().length < UC_MIN) return toast(`Il faut au moins ${UC_MIN} joueurs`);
+      const p = uc.newGame(c.uc || UC, null, room.order());
+      room.update({ status: 'play', ans: {}, r: 0, ...p, g: { ...p.g, id: Math.random().toString(36).slice(2, 10) }, at: now() });
+      return;
+    }
     if (c.game === 'bac') {
       const b = bacCfg(); const p = bac.newGame(b, usedL); const at = now() + bac.start;
       room.update({ status: 'play', ans: {}, r: 0, ...p, g: { ...p.g, id: Math.random().toString(36).slice(2, 10) }, at, end: at + b.sec * 1000 });
@@ -161,9 +171,9 @@ function roomView(code) {
   function tick(force) {
     const s = room?.S; if (!s || closed) return;
     const t = now();
-    if (s.status === 'play' && isBac()) {
+    if (s.status === 'play' && mod()) {
       const sq = s.seq;
-      bac.step(t, room.isLeader() ? 0 : 2000 + room.order().indexOf(me()) * 600);
+      mod().step(t, room.isLeader() ? 0 : 2000 + room.order().indexOf(me()) * 600);
       if (room.S.seq !== sq) return; // l'état vient de changer, l'écran est déjà à jour
     } else if (s.status === 'play') {
       // chacun enchaîne tout seul à l'heure prévue, sans attendre de message
@@ -182,7 +192,7 @@ function roomView(code) {
     }
     let k = s.status;
     if (s.status === 'play') {
-      const sub = isBac() ? bac.view(t) : s.phase === 'q' ? (t < s.at ? 'cd' + Math.ceil((s.at - t) / 1000) : 'q') : t < s.at + T_ANS ? 'ans' : 'board';
+      const sub = mod() ? mod().view(t) : s.phase === 'q' ? (t < s.at ? 'cd' + Math.ceil((s.at - t) / 1000) : 'q') : t < s.at + T_ANS ? 'ans' : 'board';
       k = `${s.g.id}:${s.r}:${sub}`;
     } else if (s.status === 'end') k = s.g.id + ':end';
     if (k === key && !(force && (s.status === 'lobby' || s.status === 'end'))) return;
@@ -190,7 +200,7 @@ function roomView(code) {
     root.dataset.phase = s.status === 'play' ? k.split(':')[2].replace(/\d/g, '') : s.status;
     if (s.status === 'lobby') drawLobby();
     else if (s.status === 'end') { if (same) drawEndActions(); else drawPodium(); }
-    else if (isBac()) bac.draw(k.split(':')[2]);
+    else if (mod()) mod().draw(k.split(':')[2]);
     else if (k.includes(':cd')) drawCountdown(Math.ceil((s.at - t) / 1000));
     else if (k.endsWith(':q')) drawQuestion();
     else if (k.endsWith(':ans')) drawAnswer();
@@ -208,7 +218,8 @@ function roomView(code) {
     for (const id of Object.keys(chips)) if (!ids.includes(id)) { chips[id].remove(); delete chips[id]; }
     ids.forEach((id) => {
       if (!chips[id]) { chips[id] = h('div', { class: 'mg-chip', title: room.people[id]?.n }, face(id), h('i', {}, icon('check'))); crowd.append(chips[id]); }
-      chips[id].classList.toggle('done', isBac() ? s.status === 'play' && bac.done(id) : !!(playing && s.ans[id]?.[s.r]));
+      chips[id].classList.toggle('done', mod() ? s.status === 'play' && mod().done(id) : !!(playing && s.ans[id]?.[s.r]));
+      chips[id].classList.toggle('dead', s.status === 'play' && !!mod()?.dead?.(id));
     });
   }
   // barre de temps + secondes ; set(début, fin) la recale à tout moment
@@ -247,7 +258,7 @@ function roomView(code) {
         isB && LEVELS[b.bot] ? h('div', { class: 'mg-person' }, h('div', { class: 'av-wrap' }, face(BOT, 'lg')), h('span', {}, 'Robot')) : null),
       h('div', { class: 'mg-games' }, GAMES.map((g) => h('button', { class: 'mg-game' + (c.game === g.id ? ' on' : ''), disabled: !boss, onclick: () => set({ game: g.id }) },
         h('span', { class: 'mg-entry-ic' }, icon(g.ic)), h('span', { class: 'grow' }, h('b', {}, g.name), h('small', {}, g.desc)), c.game === g.id ? icon('check') : null))),
-      isB ? [
+      c.game === 'uc' ? ucOptions(boss, ids.length, set, opt) : isB ? [
         opt('Manches', 'n', [[3, '3'], [5, '5'], [8, '8']], b, setB),
         opt('Minutes', 'sec', [[60, '1'], [120, '2'], [180, '3'], [300, '5'], [600, '10']], b, setB),
         opt('Robot', 'bot', [['', 'Sans'], ...Object.entries(LEVELS).map(([k, l]) => [k, l.name])], b, setB),
@@ -262,10 +273,30 @@ function roomView(code) {
         h('p', { class: 'muted small mg-rule' }, 'Bonne réponse : +1. Erreur : −0,25. Pas de réponse : 0. À égalité, le plus rapide passe devant.'),
       ],
       h('div', { class: 'mg-cta' }, boss
-        ? h('button', { class: 'btn primary block', onclick: start }, icon('play'), ids.length > 1 ? `Lancer à ${ids.length}` + (isB && LEVELS[b.bot] ? ' + le robot' : '') : isB && LEVELS[b.bot] ? 'Jouer contre le robot' : 'Lancer en solo')
+        ? h('button', { class: 'btn primary block', disabled: c.game === 'uc' && ids.length < UC_MIN, onclick: start }, icon('play'), c.game === 'uc' && ids.length < UC_MIN ? `Encore ${UC_MIN - ids.length} joueur${UC_MIN - ids.length > 1 ? 's' : ''}` : ids.length > 1 ? `Lancer à ${ids.length}` + (isB && LEVELS[b.bot] ? ' + le robot' : '') : isB && LEVELS[b.bot] ? 'Jouer contre le robot' : 'Lancer en solo')
         : h('div', { class: 'mg-hold' }, `${room.people[room.leader()]?.n || 'L\'hôte'} va lancer la partie`))));
     stage.firstElementChild.scrollTop = scroll;
   }
+  function ucOptions(boss, n, set, opt) {
+    const u = ucFit(c0().uc, Math.max(n, UC_MIN)); const max = maxInf(Math.max(n, UC_MIN));
+    const save = (patch) => set({ uc: { ...u, ...patch } });
+    const stepper = (label, k) => {
+      const can = (d) => boss && u[k] + d >= 0 && u.under + u.white + d <= max && u.under + u.white + d >= 1;
+      return h('div', { class: 'mg-opt' }, h('span', {}, label), h('div', { class: 'mg-step' },
+        h('button', { 'aria-label': `Moins de ${label}`, disabled: !can(-1), onclick: () => save({ [k]: u[k] - 1 }) }, '−'), h('b', {}, String(u[k])),
+        h('button', { 'aria-label': `Plus de ${label}`, disabled: !can(1), onclick: () => save({ [k]: u[k] + 1 }) }, '+')));
+    };
+    return [
+      stepper('Undercover', 'under'), stepper('Mr White', 'white'),
+      h('p', { class: 'mg-mix' }, n < UC_MIN ? `Il faut au moins ${UC_MIN} joueurs.` : `À ${n} : ${mix(n, u)}.`, h('small', {}, `${max} infiltré${max > 1 ? 's' : ''} maximum${n < 7 ? `, ${max + 1} à partir de ${max * 2 + 3} joueurs` : ''}`)),
+      opt('Parties', 'n', [[1, '1'], [3, '3'], [5, '5'], [8, '8']], u, save),
+      opt('Indices', 'mode', [['ecrit', 'Écrits'], ['oral', 'À voix haute']], u, save),
+      opt('Par indice', 'sec', [[30, '30 s'], [60, '1 min'], [120, '2 min']], u, save),
+      opt('Débat', 'talk', [[60, '1 min'], [120, '2 min'], [300, '5 min']], u, save),
+      h('p', { class: 'muted small mg-rule' }, 'Les civils ont le même mot, l\'undercover un mot proche, Mr White aucun. Un indice chacun, puis on vote pour éliminer. Points : civil 2, Mr White 6, undercover 10.'),
+    ];
+  }
+  const c0 = () => S().cfg;
   function toggleCat(x) {
     const l = bacCfg().cats; const on = l.includes(x);
     if (on && l.length <= MIN_CATS) return toast(`Garde au moins ${MIN_CATS} catégories`);
@@ -368,7 +399,7 @@ function roomView(code) {
     const go2 = () => rows.forEach(({ el, x, score, rank }) => {
       el.classList.add('go'); el.style.transform = `translateY(${x.rank * H}px)`; score.textContent = x.txt; rank.textContent = x.rank + 1;
     });
-    if (now() - s.at > (isBac() ? 0 : T_ANS) + 1200) go2(); else timers.push(setTimeout(go2, 550));
+    if (now() - s.at > (mod() ? 0 : T_ANS) + 1200) go2(); else timers.push(setTimeout(go2, 550));
     const mineI = cur.findIndex((x) => x.id === me());
     timers.push(setTimeout(() => { const sc = stage.querySelector('.mg-scroll'); if (sc && mineI * H > sc.clientHeight - H) sc.scrollTo({ top: mineI * H - sc.clientHeight / 2, behavior: 'smooth' }); }, 1300));
   }
@@ -386,7 +417,7 @@ function roomView(code) {
     stage.replaceChildren(h('div', { class: 'mg-end' },
       h('h2', {}, 'Podium'),
       h('div', { class: 'mg-podium' }, step(best[1], 2), step(best[0], 1), step(best[2], 3)),
-      mineR && isBac() ? h('p', { class: 'mg-me' }, bac.meLine(mineR)) : mineR && (mineR.ok || mineR.bad) ? h('p', { class: 'mg-me' }, `Toi : ${mineR.ok} bonne${mineR.ok > 1 ? 's' : ''} réponse${mineR.ok > 1 ? 's' : ''} sur ${s.g.n}` + (mineR.ok ? `, en ${(mineR.ms / mineR.ok / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} s en moyenne` : '')) : null,
+      mineR && mod() ? h('p', { class: 'mg-me' }, mod().meLine(mineR)) : mineR && (mineR.ok || mineR.bad) ? h('p', { class: 'mg-me' }, `Toi : ${mineR.ok} bonne${mineR.ok > 1 ? 's' : ''} réponse${mineR.ok > 1 ? 's' : ''} sur ${s.g.n}` + (mineR.ok ? `, en ${(mineR.ms / mineR.ok / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} s en moyenne` : '')) : null,
       rest.length ? h('div', { class: 'mg-rest' }, rest.map((x) => h('div', { class: 'mg-row flat' + (x.id === me() ? ' mine' : '') }, h('span', { class: 'mg-rk' }, String(x.rank + 1)), face(x.id), h('div', { class: 'grow mg-nm' }, nameOf(x.id)), h('b', { class: 'mg-sc' }, x.txt)))) : null,
       endBox));
     drawEndActions();

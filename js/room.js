@@ -154,7 +154,7 @@ export function openRoom(code, { create = false, initial, onState, onAnswers, on
   };
 }
 
-const LIVE = ['w', 'vt'];
+const LIVE = ['w', 'vt', 'act'];
 function mergeLast(a = {}, b = {}) {
   const out = { ...a };
   for (const [id, d] of Object.entries(b)) if (d && (!out[id] || d.n > out[id].n)) out[id] = d;

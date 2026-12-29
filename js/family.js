@@ -5,6 +5,7 @@ import { openDetail } from './cine.js';
 import { openViewer } from './gallery.js';
 import { donateCard } from './donate.js';
 import { episodesOf } from './catalog.js';
+import { offerPhoto } from './photo.js';
 import { gamesCard } from './games.js';
 
 // ======================================================================
@@ -30,6 +31,7 @@ export function familyView() {
       for (const m of media || []) shared[m.owner_id] = (shared[m.owner_id] || 0) + 1;
       profilesCache = profiles; sharedCache = shared;
       await refreshPresence();
+      if (root.isConnected) offerPhoto((p) => { const x = profilesCache.find((y) => y.id === p.id); if (x) x.avatar_key = p.avatar_key; drawGrid(); });
     } catch (e) { grid.replaceChildren(h('p', { class: 'muted' }, e.message)); }
   })();
 
