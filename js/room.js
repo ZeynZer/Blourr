@@ -166,7 +166,8 @@ export function mergeAns(a = {}, b = {}) {
   const out = { ...a };
   for (const [id, l] of Object.entries(b)) {
     const cur = out[id] || []; const m = [];
-    for (let i = 0; i < Math.max(cur.length, l.length); i++) m[i] = cur[i] || l[i] || null;
+    // réponse modifiée : la plus récente (temps le plus long) gagne
+    for (let i = 0; i < Math.max(cur.length, l.length); i++) m[i] = cur[i] && l[i] ? (l[i][1] > cur[i][1] ? l[i] : cur[i]) : cur[i] || l[i] || null;
     out[id] = m;
   }
   return out;

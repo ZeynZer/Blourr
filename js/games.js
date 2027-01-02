@@ -24,9 +24,10 @@ const EMOJIS = ['😂', '🔥', '❤️', '😱', '👏', '😭', '🤡', '😎'
 const START = 3800; // compte à rebours avant la 1re manche
 const T_ANS = 1700; // bonne réponse affichée
 const T_BOARD = 3300; // classement affiché
+const T_LAST = 3000; // tout le monde a répondu : dernières secondes pour changer d'avis
 const GRACE = 350; // laisse arriver les réponses de la dernière seconde
 
-const pts = (q) => (q / 4).toLocaleString('fr-FR', { minimumFractionDigits: q % 4 ? 2 : 0, maximumFractionDigits: 2 }).replace('-', '−');
+const pts = (q) => (q / 4).toLocaleString('fr-FR', { maximumFractionDigits: 2 }).replace('-', '−');
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 export function gamesCard() {
@@ -118,21 +119,32 @@ function roomView(code) {
   const isBac = () => room.S?.g?.game === 'bac';
   const mod = () => ({ bac, uc })[room.S?.g?.game]; // moteur du jeu en cours (les drapeaux sont gérés ici)
   const inGame = () => { const s = S(); return [...new Set([...room.order(), ...(s.g?.bot ? [BOT] : []), ...Object.keys(s.ans || {}), ...Object.keys(s.pts || {}), ...Object.keys(s.w || {})])].filter((id) => room.people[id]); };
-  // classement après la manche r (points en quarts : +4 juste, −1 faux ; égalité : le plus rapide)
+  // bonus de vitesse de la manche i, parmi les bonnes réponses : +0,5 au plus rapide, +0,25 au 2e dès 3 réponses
+  function bonus(i) {
+    const s = S(); const all = Object.entries(s.ans).filter(([, l]) => l[i]);
+    if (all.length < 2) return {};
+    const good = all.filter(([, l]) => l[i][0] === s.g.qs[i].c);
+    return Object.fromEntries(good.map(([id, l]) => {
+      const before = good.filter(([, m]) => m[i][1] < l[i][1]).length;
+      return [id, before === 0 ? 2 : before === 1 && all.length > 2 ? 1 : 0];
+    }));
+  }
+  // classement après la manche r (points en quarts : +4 juste, bonus de vitesse, −1 faux ; égalité : le plus rapide)
   function ranking(r) {
     if (mod()) return mod().rank(r);
     const s = S();
+    const fast = Array.from({ length: r + 1 }, (_, i) => bonus(i));
     const rows = inGame().map((id) => {
       let q = 0, ms = 0, ok = 0, bad = 0, last = null;
       for (let i = 0; i <= r; i++) {
         const a = s.ans[id]?.[i]; let d = 0;
-        if (a) { if (a[0] === s.g.qs[i].c) { d = 4; ok++; ms += a[1]; } else { d = -1; bad++; } }
+        if (a) { if (a[0] === s.g.qs[i].c) { d = 4 + (fast[i][id] || 0); ok++; ms += a[1]; } else { d = -1; bad++; } }
         q += d; if (i === r) last = d;
       }
       return { id, q, ms, ok, bad, last };
     });
     rows.sort((a, b) => b.q - a.q || b.ok - a.ok || a.ms - b.ms || (a.id < b.id ? -1 : 1));
-    rows.forEach((x, i) => { x.rank = i; x.txt = pts(x.q); x.many = Math.abs(x.q) >= 8; x.sg = x.last; x.dl = x.last > 0 ? '+1' : x.last < 0 ? '−0,25' : '0'; });
+    rows.forEach((x, i) => { x.rank = i; x.txt = pts(x.q); x.many = Math.abs(x.q) >= 8; x.sg = x.last; x.dl = x.last > 0 ? '+' + pts(x.last) : x.last < 0 ? '−0,25' : '0'; });
     return rows;
   }
 
@@ -164,6 +176,8 @@ function roomView(code) {
       g: { id: Math.random().toString(36).slice(2, 10), n: c.n, sec: c.sec, qs: drawQuestions(c.n, c.level, used) },
     });
   }
+  // fin de la manche : au chrono, ou 3 s après que tout le monde a répondu
+  const roundEnd = () => { const s = S(); const e = s.at + s.g.sec * 1000; return lastAll ? Math.min(e, lastAll + T_LAST) : e; };
   function reveal() {
     const t = now();
     room.update({ phase: 'rev', at: t, next: t + T_ANS + T_BOARD });
@@ -191,11 +205,11 @@ function roomView(code) {
       } else if (s.phase === 'q' && t >= s.at) {
         const present = room.order();
         const all = present.length > 0 && present.every((id) => s.ans[id]?.[s.r]);
-        if (!all) lastAll = 0; else if (!lastAll) lastAll = t;
-        const over = s.at + s.g.sec * 1000 + GRACE;
+        if (!all) lastAll = 0; else if (!lastAll) { lastAll = t; stage.hurry?.(); }
+        const over = roundEnd() + GRACE;
         // l'hôte clôt la manche ; s'il ne répond plus, un autre prend le relais
         const late = room.isLeader() ? 0 : 1800 + present.indexOf(me()) * 600;
-        if (t > over + late || (all && t > lastAll + 250 + late)) { lastAll = 0; reveal(); return; }
+        if (t > over + late) { lastAll = 0; reveal(); return; }
       }
     }
     let k = s.status;
@@ -231,11 +245,11 @@ function roomView(code) {
     });
   }
   // barre de temps + secondes ; set(début, fin) la recale à tout moment
-  function makeTimer() {
+  function makeTimer(hot = 5) {
     const fill = h('i'); const num = h('b'); const el = h('div', { class: 'mg-timer' }, h('div', { class: 'mg-track' }, fill), num);
     let end = 0; let anim = null; let t = null;
     const upd = () => {
-      const left = Math.max(0, Math.ceil((end - now()) / 1000)); num.textContent = left >= 60 ? clock(left) : left; el.classList.toggle('hot', left <= 5);
+      const left = Math.max(0, Math.ceil((end - now()) / 1000)); num.textContent = left >= 60 ? clock(left) : left; el.classList.toggle('hot', left <= hot);
     };
     return { el, set(from, to) {
       end = to; anim?.cancel();
@@ -278,7 +292,7 @@ function roomView(code) {
         opt('Manches', 'n', [[5, '5'], [10, '10'], [20, '20']]),
         opt('Chrono', 'sec', [[8, '8 s'], [12, '12 s'], [20, '20 s']]),
         opt('Pays', 'level', [['connus', 'Connus'], ['tous', 'Les 195']]),
-        h('p', { class: 'muted small mg-rule' }, 'Bonne réponse : +1. Erreur : −0,25. Pas de réponse : 0. À égalité, le plus rapide passe devant.'),
+        h('p', { class: 'muted small mg-rule' }, 'Bonne réponse : +1, avec +0,5 pour le plus rapide et +0,25 pour le 2e (à partir de 3 joueurs). Erreur : −0,25. Tu peux changer de réponse tant qu\'il reste du temps, c\'est la dernière qui compte.'),
       ],
       h('div', { class: 'mg-cta' }, boss
         ? h('button', { class: 'btn primary block', disabled: c.game === 'uc' && ids.length < UC_MIN, onclick: start }, icon('play'), c.game === 'uc' && ids.length < UC_MIN ? `Encore ${UC_MIN - ids.length} joueur${UC_MIN - ids.length > 1 ? 's' : ''}` : ids.length > 1 ? `Lancer à ${ids.length}` + (isB && LEVELS[b.bot] ? ' + le robot' : '') : isB && LEVELS[b.bot] ? 'Jouer contre le robot' : 'Lancer en solo')
@@ -297,7 +311,7 @@ function roomView(code) {
       h('div', { class: 'bac-cats' }, h('div', { class: 'row' }, h('span', { class: 'grow' }, 'Thèmes'), h('small', {}, `${count} questions`)),
         h('div', { class: 'bac-chips' }, h('button', { class: z.themes.length ? '' : 'on', disabled: !boss, onclick: () => save({ themes: [] }) }, 'Tous'),
           THEMES.map((t) => h('button', { class: on(t) ? 'on' : '', disabled: !boss, onclick: () => pick1(t) }, t)))),
-      h('p', { class: 'muted small mg-rule' }, (count < z.n ? `Il n'y a que ${count} questions dans ce choix. ` : '') + 'Bonne réponse : +1. Erreur : −0,25. Pas de réponse : 0. À égalité, le plus rapide passe devant.'),
+      h('p', { class: 'muted small mg-rule' }, (count < z.n ? `Il n'y a que ${count} questions dans ce choix. ` : '') + 'Bonne réponse : +1, avec +0,5 pour le plus rapide et +0,25 pour le 2e (à partir de 3 joueurs). Erreur : −0,25. Tu peux changer de réponse tant qu\'il reste du temps, c\'est la dernière qui compte.'),
     ];
   }
   function ucOptions(boss, n, set, opt) {
@@ -352,48 +366,44 @@ function roomView(code) {
     const s = S(); const q = s.g.qs[s.r]; const dur = s.g.sec * 1000;
     const mineA = s.ans[me()]?.[s.r]; pick = mineA ? mineA[0] : null;
     const shown = performance.now() - Math.max(0, now() - s.at);
-    const fill = h('i'); const num = h('b', {}, String(s.g.sec));
-    const timer = h('div', { class: 'mg-timer' }, h('div', { class: 'mg-track' }, fill), num);
+    const timer = makeTimer(3); timer.set(s.at, s.at + dur);
     const btns = q.o.map((c, i) => h('button', { class: 'mg-a' + (pick === c ? ' sel' : ''), 'data-c': c },
       h('i', {}, 'ABCD'[i]), h('span', {}, label(q, c))));
     const choose = (c) => {
       const st = S();
-      if (pick || st.phase !== 'q' || st.r !== s.r || now() > st.at + dur) return;
+      if (pick === c || st.phase !== 'q' || st.r !== s.r || now() > roundEnd()) return;
       pick = c;
       const l = [...(st.ans[me()] || [])]; for (let i = 0; i < st.r; i++) l[i] = l[i] || null;
       l[st.r] = [c, Math.round(performance.now() - shown)];
       st.ans[me()] = l;
       room.send('ans', { g: st.g.id, id: me(), a: l });
       btns.forEach((b) => b.classList.toggle('sel', b.dataset.c === c));
-      box.classList.add('locked');
+      box.classList.add('picked'); hint.classList.add('on');
       navigator.vibrate?.(12);
       drawCrowd();
     };
     btns.forEach((b) => b.addEventListener('pointerdown', (e) => { if (e.button === 0) choose(b.dataset.c); }));
     btns.forEach((b) => b.addEventListener('click', () => choose(b.dataset.c))); // clavier, lecteur d'écran
     stage.choose = (i) => choose(q.o[i]);
-    const box = h('div', { class: 'mg-as' + (pick ? ' locked' : '') }, btns);
+    const box = h('div', { class: 'mg-as' + (pick ? ' picked' : '') }, btns);
+    const hint = h('div', { class: 'mg-hint' + (pick ? ' on' : ''), role: 'status' }, 'Tu peux encore changer');
+    stage.hurry = () => {
+      if (!box.isConnected || S().at + dur - now() < T_LAST) return;
+      timer.set(now(), now() + T_LAST); hint.textContent = 'Tout le monde a répondu, dernière chance de changer';
+    };
     stage.replaceChildren(h('div', { class: 'mg-q' },
-      h('div', { class: 'mg-qtop' }, h('span', {}, `${s.r + 1} / ${s.g.n}`), timer), askBox(q), box));
-    const anim = fill.animate([{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }], { duration: dur, fill: 'forwards' });
-    anim.currentTime = Math.max(0, now() - s.at);
-    const end = s.at + dur;
-    const t = setInterval(() => {
-      if (!num.isConnected) { clearInterval(t); return; }
-      const left = Math.max(0, Math.ceil((end - now()) / 1000));
-      if (num.textContent !== String(left)) { num.textContent = left; timer.classList.toggle('hot', left <= 3); }
-    }, 100);
-    timers.push(t);
+      h('div', { class: 'mg-qtop' }, h('span', {}, `${s.r + 1} / ${s.g.n}`), timer.el), askBox(q), hint, box));
   }
 
   function drawAnswer() {
     const s = S(); const q = s.g.qs[s.r]; const a = s.ans[me()]?.[s.r];
     const by = {}; for (const id of inGame()) { const x = s.ans[id]?.[s.r]; if (x) (by[x[0]] ||= []).push(id); }
-    const good = a && a[0] === q.c;
+    const good = a && a[0] === q.c; const plus = bonus(s.r)[me()] || 0;
+    for (const l of Object.values(by)) l.sort((x, y) => s.ans[x][s.r][1] - s.ans[y][s.r][1]);
     stage.replaceChildren(h('div', { class: 'mg-q' },
       h('div', { class: 'mg-qtop' }, h('span', {}, `${s.r + 1} / ${s.g.n}`),
-        h('div', { class: 'mg-verdict ' + (good ? 'ok' : a ? 'ko' : '') }, good ? 'Bien vu, +1' : a ? 'Raté, −0,25' : 'Trop tard, 0 point')),
-      askBox(q),
+        h('div', { class: 'mg-verdict ' + (good ? 'ok' : a ? 'ko' : '') }, good ? (plus === 2 ? 'Réponse la plus rapide, +1,5' : plus === 1 ? '2e plus rapide, +1,25' : 'Bien vu, +1') : a ? 'Raté, −0,25' : 'Trop tard, 0 point')),
+      askBox(q), h('div', { class: 'mg-hint' }),
       h('div', { class: 'mg-as locked' }, q.o.map((c, i) => h('div', { class: 'mg-a ' + (c === q.c ? 'good' : a?.[0] === c ? 'bad' : 'off') },
         h('i', {}, c === q.c ? icon('check') : a?.[0] === c ? icon('x') : 'ABCD'[i]), h('span', {}, label(q, c)),
         h('div', { class: 'mg-who' }, (by[c] || []).slice(0, 5).map((id) => face(id))))))));
