@@ -1143,3 +1143,15 @@ button.mg-a:active { transform: scale(.98); }
 .mg-room.kb .uc-out .avatar { display: none; }
 @media (min-width: 700px) { .uc-grid { grid-template-columns: repeat(3, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .uc-card { transition: none; } .uc-role { animation: none; } }
+
+/* Quiz */
+.mg-games { grid-template-columns: 1fr 1fr; }
+.mg-game { flex-flow: row nowrap; justify-content: flex-start; text-align: left; gap: 10px; padding: 10px; }
+.mg-game .mg-entry-ic { width: 40px; height: 40px; border-radius: 12px; } .mg-game .mg-entry-ic svg { width: 22px; height: 22px; }
+.mg-game .grow { flex: 1; min-width: 0; }
+.mg-game > svg { position: static; flex: none; }
+.mg-ask { flex: 1; min-height: 90px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; padding: 8px 4px; }
+.mg-ask small { padding: 5px 13px; border-radius: 12px; background: rgba(124,92,255,.2); font-size: 13px; font-weight: 700; }
+.mg-ask p { margin: 0; font-size: clamp(22px, 6.4vw, 34px); line-height: 1.22; font-weight: 800; letter-spacing: -.02em; text-wrap: balance; animation: pop .22s var(--ease); }
+.mg-room[data-phase=ans] .mg-ask p { animation: none; }
+@media (max-height: 700px) { .mg-ask p { font-size: 21px; } .mg-ask { gap: 8px; } }

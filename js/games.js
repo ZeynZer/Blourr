@@ -8,6 +8,7 @@ import { openRoom, now, newCode } from './room.js';
 import { ucGame, fit as ucFit, mix, maxInf, UC, UC_MIN } from './undercover.js';
 import { LEVELS } from './bacbot.js';
 import { bacGame, BOT, BAC, CATS, MIN_CATS, MAX_CATS } from './bac.js';
+import { QUIZ, THEMES, BANK, drawQuiz, rememberQuestions } from './quiz.js';
 import { NAMES, flagUrl, drawQuestions } from './flags.js';
 
 // Pour ajouter un jeu plus tard : une entrée ici, choisie par l'hôte dans le salon
@@ -15,6 +16,7 @@ const GAMES = [
   { id: 'flags', name: 'Drapeaux', desc: 'Un drapeau, quatre pays, un chrono.', ic: 'flag' },
   { id: 'bac', name: 'Petit bac', desc: 'Une lettre, des mots, stop !', ic: 'edit' },
   { id: 'uc', name: 'Undercover', desc: 'Un intrus parmi vous. Trouvez-le.', ic: 'spy' },
+  { id: 'quiz', name: 'Culture G', desc: 'Des questions, quatre réponses.', ic: 'bulb' },
 ];
 const CFG = { game: 'flags', n: 10, sec: 12, level: 'connus' };
 const EMOJIS = ['😂', '🔥', '❤️', '😱', '👏', '😭', '🤡', '😎'];
@@ -147,6 +149,11 @@ function roomView(code) {
       room.update({ status: 'play', ans: {}, r: 0, ...p, g: { ...p.g, id: Math.random().toString(36).slice(2, 10) }, at: now() });
       return;
     }
+    if (c.game === 'quiz') {
+      const z = { ...QUIZ, ...c.quiz }; const qs = drawQuiz(z);
+      room.update({ status: 'play', ans: {}, w: {}, vt: {}, pts: {}, act: {}, r: 0, phase: 'q', at: now() + START, g: { id: Math.random().toString(36).slice(2, 10), game: 'quiz', n: qs.length, sec: z.sec, qs } });
+      return;
+    }
     if (c.game === 'bac') {
       const b = bacCfg(); const p = bac.newGame(b, usedL); const at = now() + bac.start;
       room.update({ status: 'play', ans: {}, r: 0, ...p, g: { ...p.g, id: Math.random().toString(36).slice(2, 10) }, at, end: at + b.sec * 1000 });
@@ -165,6 +172,7 @@ function roomView(code) {
     const g = S()?.g;
     if (!g?.qs || flagsFor === g.id) return;
     flagsFor = g.id; flags = {}; pick = null;
+    if (g.game === 'quiz') { rememberQuestions(g.qs.map((q) => q.t)); return; }
     for (const q of g.qs) { const i = new Image(); i.src = flagUrl(q.c); i.decode?.().catch(() => {}); i.alt = 'Drapeau à deviner'; i.draggable = false; flags[q.c] = i; }
   }
 
@@ -258,7 +266,7 @@ function roomView(code) {
         isB && LEVELS[b.bot] ? h('div', { class: 'mg-person' }, h('div', { class: 'av-wrap' }, face(BOT, 'lg')), h('span', {}, 'Robot')) : null),
       h('div', { class: 'mg-games' }, GAMES.map((g) => h('button', { class: 'mg-game' + (c.game === g.id ? ' on' : ''), disabled: !boss, onclick: () => set({ game: g.id }) },
         h('span', { class: 'mg-entry-ic' }, icon(g.ic)), h('span', { class: 'grow' }, h('b', {}, g.name), h('small', {}, g.desc)), c.game === g.id ? icon('check') : null))),
-      c.game === 'uc' ? ucOptions(boss, ids.length, set, opt) : isB ? [
+      c.game === 'quiz' ? quizOptions(boss, set, opt) : c.game === 'uc' ? ucOptions(boss, ids.length, set, opt) : isB ? [
         opt('Manches', 'n', [[3, '3'], [5, '5'], [8, '8']], b, setB),
         opt('Minutes', 'sec', [[60, '1'], [120, '2'], [180, '3'], [300, '5'], [600, '10']], b, setB),
         opt('Robot', 'bot', [['', 'Sans'], ...Object.entries(LEVELS).map(([k, l]) => [k, l.name])], b, setB),
@@ -276,6 +284,21 @@ function roomView(code) {
         ? h('button', { class: 'btn primary block', disabled: c.game === 'uc' && ids.length < UC_MIN, onclick: start }, icon('play'), c.game === 'uc' && ids.length < UC_MIN ? `Encore ${UC_MIN - ids.length} joueur${UC_MIN - ids.length > 1 ? 's' : ''}` : ids.length > 1 ? `Lancer à ${ids.length}` + (isB && LEVELS[b.bot] ? ' + le robot' : '') : isB && LEVELS[b.bot] ? 'Jouer contre le robot' : 'Lancer en solo')
         : h('div', { class: 'mg-hold' }, `${room.people[room.leader()]?.n || 'L\'hôte'} va lancer la partie`))));
     stage.firstElementChild.scrollTop = scroll;
+  }
+  function quizOptions(boss, set, opt) {
+    const z = { ...QUIZ, ...S().cfg.quiz }; const save = (patch) => set({ quiz: { ...z, ...patch } });
+    const on = (t) => z.themes.includes(t);
+    const pick1 = (t) => { const l = on(t) ? z.themes.filter((x) => x !== t) : [...z.themes, t]; save({ themes: l.length === THEMES.length ? [] : l }); };
+    const count = BANK.filter((q) => (!z.themes.length || on(q.k)) && (!z.level || q.l === z.level)).length;
+    return [
+      opt('Questions', 'n', [[5, '5'], [10, '10'], [20, '20'], [30, '30']], z, save),
+      opt('Chrono', 'sec', [[10, '10 s'], [15, '15 s'], [20, '20 s'], [30, '30 s']], z, save),
+      opt('Niveau', 'level', [[0, 'Mixte'], [1, 'Facile'], [2, 'Moyen'], [3, 'Dur']], z, save),
+      h('div', { class: 'bac-cats' }, h('div', { class: 'row' }, h('span', { class: 'grow' }, 'Thèmes'), h('small', {}, `${count} questions`)),
+        h('div', { class: 'bac-chips' }, h('button', { class: z.themes.length ? '' : 'on', disabled: !boss, onclick: () => save({ themes: [] }) }, 'Tous'),
+          THEMES.map((t) => h('button', { class: on(t) ? 'on' : '', disabled: !boss, onclick: () => pick1(t) }, t)))),
+      h('p', { class: 'muted small mg-rule' }, (count < z.n ? `Il n'y a que ${count} questions dans ce choix. ` : '') + 'Bonne réponse : +1. Erreur : −0,25. Pas de réponse : 0. À égalité, le plus rapide passe devant.'),
+    ];
   }
   function ucOptions(boss, n, set, opt) {
     const u = ucFit(c0().uc, Math.max(n, UC_MIN)); const max = maxInf(Math.max(n, UC_MIN));
@@ -319,9 +342,11 @@ function roomView(code) {
   // ------------ manche
   function drawCountdown(n) {
     const g = S().g;
-    stage.replaceChildren(h('div', { class: 'mg-count' }, h('p', { class: 'muted' }, `${g.n} drapeaux`), h('b', {}, n > 3 ? 'Prêts ?' : String(n))));
+    stage.replaceChildren(h('div', { class: 'mg-count' }, h('p', { class: 'muted' }, g.game === 'quiz' ? `${g.n} questions` : `${g.n} drapeaux`), h('b', {}, n > 3 ? 'Prêts ?' : String(n))));
   }
-  const flagBox = (c) => h('div', { class: 'mg-flag' }, flags[c]);
+  // drapeau ou question, selon le jeu ; le reste de la manche est commun
+  const askBox = (q) => (q.t ? h('div', { class: 'mg-ask' }, h('small', {}, q.k), h('p', {}, q.t)) : h('div', { class: 'mg-flag' }, flags[q.c]));
+  const label = (q, c) => (q.t ? c : NAMES[c]);
 
   function drawQuestion() {
     const s = S(); const q = s.g.qs[s.r]; const dur = s.g.sec * 1000;
@@ -330,7 +355,7 @@ function roomView(code) {
     const fill = h('i'); const num = h('b', {}, String(s.g.sec));
     const timer = h('div', { class: 'mg-timer' }, h('div', { class: 'mg-track' }, fill), num);
     const btns = q.o.map((c, i) => h('button', { class: 'mg-a' + (pick === c ? ' sel' : ''), 'data-c': c },
-      h('i', {}, 'ABCD'[i]), h('span', {}, NAMES[c])));
+      h('i', {}, 'ABCD'[i]), h('span', {}, label(q, c))));
     const choose = (c) => {
       const st = S();
       if (pick || st.phase !== 'q' || st.r !== s.r || now() > st.at + dur) return;
@@ -349,7 +374,7 @@ function roomView(code) {
     stage.choose = (i) => choose(q.o[i]);
     const box = h('div', { class: 'mg-as' + (pick ? ' locked' : '') }, btns);
     stage.replaceChildren(h('div', { class: 'mg-q' },
-      h('div', { class: 'mg-qtop' }, h('span', {}, `${s.r + 1} / ${s.g.n}`), timer), flagBox(q.c), box));
+      h('div', { class: 'mg-qtop' }, h('span', {}, `${s.r + 1} / ${s.g.n}`), timer), askBox(q), box));
     const anim = fill.animate([{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }], { duration: dur, fill: 'forwards' });
     anim.currentTime = Math.max(0, now() - s.at);
     const end = s.at + dur;
@@ -368,9 +393,9 @@ function roomView(code) {
     stage.replaceChildren(h('div', { class: 'mg-q' },
       h('div', { class: 'mg-qtop' }, h('span', {}, `${s.r + 1} / ${s.g.n}`),
         h('div', { class: 'mg-verdict ' + (good ? 'ok' : a ? 'ko' : '') }, good ? 'Bien vu, +1' : a ? 'Raté, −0,25' : 'Trop tard, 0 point')),
-      flagBox(q.c),
+      askBox(q),
       h('div', { class: 'mg-as locked' }, q.o.map((c, i) => h('div', { class: 'mg-a ' + (c === q.c ? 'good' : a?.[0] === c ? 'bad' : 'off') },
-        h('i', {}, c === q.c ? icon('check') : a?.[0] === c ? icon('x') : 'ABCD'[i]), h('span', {}, NAMES[c]),
+        h('i', {}, c === q.c ? icon('check') : a?.[0] === c ? icon('x') : 'ABCD'[i]), h('span', {}, label(q, c)),
         h('div', { class: 'mg-who' }, (by[c] || []).slice(0, 5).map((id) => face(id))))))));
   }
 
